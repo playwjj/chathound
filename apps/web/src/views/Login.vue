@@ -42,7 +42,7 @@ async function submit() {
 <template>
   <div class="login">
     <form class="card box" @submit.prevent="submit">
-      <div class="brand"><span class="logo">CH</span> ChatHound</div>
+      <div class="brand"><img class="logo" src="/logo-mark.png" alt="" /> ChatHound</div>
       <p class="muted">{{ t('Sign in to your helpdesk') }}</p>
       <template v-if="!challenge">
         <el-input v-model="username" :placeholder="t('Username')" autocomplete="username" size="large" />
@@ -62,6 +62,6 @@ async function submit() {
 .login { min-height: 100%; display: flex; align-items: center; justify-content: center; padding: 16px; }
 .box { width: 100%; max-width: 360px; display: flex; flex-direction: column; gap: 14px; padding: 28px; }
 .brand { font-size: 20px; font-weight: 700; display: flex; align-items: center; gap: 10px; }
-.logo { width: 34px; height: 34px; border-radius: 9px; background: var(--ch-brand); color: #fff; font-size: 13px; display: inline-flex; align-items: center; justify-content: center; }
+.logo { width: 40px; height: 40px; object-fit: contain; }
 p { margin: 0; }
 </style>

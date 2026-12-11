@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/assets/chathound-icon.png" alt="ChatHound" width="120" /></p>
+
 # ChatHound
 
 **自托管的电商 AI 客服台。** 统一收件箱（邮件 + 网站 widget）、每个会话旁边的订单上下文、AI 回复走*你自己的*模型 key——顾客数据不出你的服务器。

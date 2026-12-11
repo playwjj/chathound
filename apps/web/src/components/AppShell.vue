@@ -56,7 +56,7 @@ function onCommand(cmd: string) {
 <template>
   <div class="shell">
     <nav class="rail">
-      <div class="logo" title="ChatHound">CH</div>
+      <img class="logo" src="/logo-mark.png" alt="ChatHound" title="ChatHound" />
       <el-dropdown v-if="session.stores.length > 1" trigger="click" placement="right-start" @command="setStore">
         <div class="store" :title="t('Store') + ': ' + (currentStore?.name ?? '')">{{ initials(currentStore?.name) }}</div>
         <template #dropdown>
@@ -119,7 +119,7 @@ function onCommand(cmd: string) {
 <style scoped>
 .shell { display: flex; height: 100%; }
 .rail { width: 72px; background: var(--ch-rail); display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 4px; flex-shrink: 0; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ch-brand); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
+.logo { width: 38px; height: 38px; object-fit: contain; margin-bottom: 12px; }
 .me { cursor: pointer; margin-top: 8px; position: relative; }
 .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ch-rail); }
 .dot.online { background: #22c55e; }

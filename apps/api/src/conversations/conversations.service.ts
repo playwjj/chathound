@@ -1,3 +1,4 @@
+import { AssignmentService } from '../automation/assignment.service.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../db/database.js';
@@ -77,6 +78,13 @@ export interface ListQuery {
   status?: string;
   assignee?: string;
   channelId?: string;
+  /** A team id, 'mine' (the actor's teams) or 'none'. */
+  teamId?: string;
+  priority?: string;
+  intent?: string;
+  aiTier?: string;
+  /** Waiting for a reply past the SLA. */
+  slaOverdue?: boolean;
   customerId?: string;
   tag?: string;
   needsHuman?: boolean;
@@ -92,6 +100,7 @@ export class ConversationsService {
     private readonly audit: AuditService,
     private readonly events: EventBus,
     private readonly jobs: JobsService,
+    private readonly assignment: AssignmentService,
   ) {}
 
   async row(id: string): Promise<ConversationRow> {
@@ -106,10 +115,19 @@ export class ConversationsService {
       .selectFrom('conversations')
       .innerJoin('customers', 'customers.id', 'conversations.customer_id')
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
-      .leftJoin('users', 'users.id', 'conversations.assignee_id');
+      .leftJoin('users', 'users.id', 'conversations.assignee_id')
+      .leftJoin('teams', 'teams.id', 'conversations.team_id');
+    if (q.teamId === 'none') query = query.where('conversations.team_id', 'is', null);
+    else if (q.teamId === 'mine')
+      query = query.where('conversations.team_id', 'in', this.db.selectFrom('team_members').select('team_id').where('user_id', '=', actor.userId ?? '-'));
+    else if (q.teamId) query = query.where('conversations.team_id', '=', q.teamId);
     if (q.storeId) query = query.where('conversations.store_id', '=', q.storeId);
     if (q.storeIds) query = query.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.status) query = query.where('conversations.status', '=', q.status);
+    if (q.priority) query = query.where('conversations.priority', '=', q.priority);
+    if (q.intent) query = query.where('conversations.intent', '=', q.intent);
+    if (q.aiTier) query = query.where('conversations.ai_tier', '=', q.aiTier);
+    if (q.slaOverdue) query = query.where('conversations.sla_due_at', 'is not', null).where('conversations.sla_due_at', '<=', new Date());
     if (q.channelId) query = query.where('conversations.channel_id', '=', q.channelId);
     if (q.customerId) query = query.where('conversations.customer_id', '=', q.customerId);
     if (q.needsHuman !== undefined) query = query.where('conversations.needs_human', '=', q.needsHuman ? 1 : 0);
@@ -180,6 +198,8 @@ export class ConversationsService {
           'customers.email as customer_email',
           'channels.kind as channel_kind',
           'users.display_name as assignee_name',
+          'conversations.team_id',
+          'teams.name as team_name',
         ])
         .orderBy('conversations.last_message_at', 'desc')
         .limit(q.pageSize)
@@ -210,6 +230,7 @@ export class ConversationsService {
         status: r.status,
         priority: r.priority,
         assignee: r.assignee_id ? { id: r.assignee_id, name: r.assignee_name } : null,
+        team: r.team_id ? { id: r.team_id, name: r.team_name } : null,
         customer: { id: r.customer_id, name: r.customer_name, email: r.customer_email },
         intent: r.intent,
         aiTier: r.ai_tier,
@@ -282,13 +303,15 @@ export class ConversationsService {
 
   async get(id: string) {
     const c = await this.row(id);
-    const [customer, channel, assignee, tags] = await Promise.all([
+    const [customer, channel, assignee, tags, team] = await Promise.all([
       this.db.selectFrom('customers').selectAll().where('id', '=', c.customer_id).executeTakeFirstOrThrow(),
       this.db.selectFrom('channels').select(['id', 'kind', 'name']).where('id', '=', c.channel_id).executeTakeFirstOrThrow(),
       c.assignee_id ? this.db.selectFrom('users').select(['id', 'display_name']).where('id', '=', c.assignee_id).executeTakeFirst() : undefined,
       this.db.selectFrom('conversation_tags').select('tag').where('conversation_id', '=', id).orderBy('tag').execute(),
+      c.team_id ? this.db.selectFrom('teams').select(['id', 'name']).where('id', '=', c.team_id).executeTakeFirst() : undefined,
     ]);
     return {
+      team: team ? { id: team.id, name: team.name } : null,
       id: c.id,
       number: c.number,
       storeId: c.store_id,
@@ -609,9 +632,11 @@ export class ConversationsService {
   async update(
     actor: Actor,
     id: string,
-    dto: { status?: ConversationStatus; priority?: string; assigneeId?: string | null; snoozedUntil?: Date | null; tags?: string[]; needsHuman?: boolean },
+    dto: { status?: ConversationStatus; priority?: string; assigneeId?: string | null; teamId?: string | null; snoozedUntil?: Date | null; tags?: string[]; needsHuman?: boolean },
   ) {
     const conv = await this.row(id);
+    const team = dto.teamId ? await this.db.selectFrom('teams').select(['id', 'name', 'auto_assign']).where('id', '=', dto.teamId).executeTakeFirst() : null;
+    if (dto.teamId && !team) throw invalid('Unknown team');
     if (dto.assigneeId) {
       const u = await this.db.selectFrom('users').select(['id', 'is_active']).where('id', '=', dto.assigneeId).executeTakeFirst();
       if (!u || u.is_active !== 1) throw invalid('Unknown or inactive agent');
@@ -623,6 +648,7 @@ export class ConversationsService {
     if (dto.status) Object.assign(patch, this.statusPatch(dto.status, dto.snoozedUntil));
     if (dto.priority) patch.priority = dto.priority;
     if (dto.assigneeId !== undefined) patch.assignee_id = dto.assigneeId;
+    if (dto.teamId !== undefined) patch.team_id = dto.teamId;
     if (dto.needsHuman !== undefined) patch.needs_human = dto.needsHuman ? 1 : 0;
     await this.db.transaction().execute(async (trx) => {
       await trx.updateTable('conversations').set(patch).where('id', '=', id).execute();
@@ -637,6 +663,18 @@ export class ConversationsService {
         ? (await this.db.selectFrom('users').select('display_name').where('id', '=', dto.assigneeId).executeTakeFirst())?.display_name
         : null;
       await this.event(id, name ? `${actor.name} assigned to ${name}` : `${actor.name} unassigned`);
+    }
+    const teamChanged = dto.teamId !== undefined && dto.teamId !== conv.team_id;
+    if (teamChanged) await this.event(id, team ? `${actor.name} moved to team ${team.name}` : `${actor.name} removed the team`);
+    // Handed to a team without an assignee: its online members take turns (when the team wants that).
+    const assigneeAfter = dto.assigneeId !== undefined ? dto.assigneeId : conv.assignee_id;
+    if (teamChanged && team && team.auto_assign === 1 && !assigneeAfter) {
+      const agent = await this.assignment.pick(conv.store_id, team.id);
+      if (agent) {
+        await this.systemUpdate(id, { assignee_id: agent }, `Team ${team.name}`);
+        const name = (await this.db.selectFrom('users').select('display_name').where('id', '=', agent).executeTakeFirst())?.display_name;
+        await this.event(id, `Auto-assigned to ${name ?? 'an agent'} (team ${team.name})`);
+      }
     }
     if (dto.status && dto.status !== conv.status) {
       await this.event(id, `${actor.name} set status to ${dto.status}`);
@@ -653,7 +691,7 @@ export class ConversationsService {
   }
 
   /** The same change on many conversations (inbox multi-select). Each goes through update(): audited, events, webhooks. */
-  async bulk(actor: Actor, ids: string[], dto: { status?: ConversationStatus; assigneeId?: string | null; priority?: string; addTags?: string[] }) {
+  async bulk(actor: Actor, ids: string[], dto: { status?: ConversationStatus; assigneeId?: string | null; teamId?: string | null; priority?: string; addTags?: string[] }) {
     const unique = [...new Set(ids)];
     const results: Array<{ id: string; ok: boolean; error?: string }> = [];
     for (const id of unique) {
@@ -661,6 +699,7 @@ export class ConversationsService {
         const patch: Parameters<ConversationsService['update']>[2] = {};
         if (dto.status) patch.status = dto.status;
         if (dto.assigneeId !== undefined) patch.assigneeId = dto.assigneeId;
+        if (dto.teamId !== undefined) patch.teamId = dto.teamId;
         if (dto.priority) patch.priority = dto.priority;
         if (dto.addTags?.length) {
           const cur = await this.db.selectFrom('conversation_tags').select('tag').where('conversation_id', '=', id).execute();

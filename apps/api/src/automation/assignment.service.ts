@@ -12,8 +12,11 @@ import { WILDCARD } from '../auth/permissions.js';
 export class AssignmentService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  async pick(storeId?: string): Promise<string | null> {
-    let users = await this.db.selectFrom('users').select(['id', 'last_assigned_at']).where('is_active', '=', 1).where('availability', '=', 'online').execute();
+  /** teamId: only that team's members are candidates. */
+  async pick(storeId?: string, teamId?: string | null): Promise<string | null> {
+    let q = this.db.selectFrom('users').select(['id', 'last_assigned_at']).where('is_active', '=', 1).where('availability', '=', 'online');
+    if (teamId) q = q.where('id', 'in', this.db.selectFrom('team_members').select('user_id').where('team_id', '=', teamId));
+    let users = await q.execute();
     if (!users.length) return null;
     if (storeId) {
       // Agents limited to other stores are not candidates.

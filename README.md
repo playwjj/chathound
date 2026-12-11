@@ -2,7 +2,7 @@
 
 **Self-hosted AI helpdesk for e-commerce merchants.** Unified inbox (email + website widget), order context beside every conversation, and AI replies powered by *your own* model key — your customer data never leaves your server.
 
-> Status: v1.6.1. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
+> Status: v1.7.0. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
 
 [简体中文](README.zh-CN.md)
 
@@ -11,7 +11,7 @@
 Helpdesk SaaS charges per AI resolution and keeps your customer data on their cloud. ChatHound is the self-hosted alternative built for stores:
 
 - **Data stays home.** Conversations, customers and order snapshots live on your server. The only thing sent to a model provider is the context needed to draft a reply — auditable, and switchable off.
-- **BYOK AI.** Bring your own key (any OpenAI-compatible endpoint: OpenAI, gateways, Workers AI, or a local Ollama). No per-resolution pricing; you see token usage and estimated cost per conversation.
+- **BYOK AI.** Bring your own key (the Claude API natively, or any OpenAI-compatible endpoint: OpenAI, gateways, Workers AI, or a local Ollama). No per-resolution pricing; you see token usage and estimated cost per conversation.
 - **E-commerce native.** Open a conversation and see the customer's orders, tracking and history. The AI answers order/tracking/policy questions by calling tools against real store data — if it can't verify, it hands over to a human instead of guessing.
 
 ## AI guardrails (built into the code, not just the prompt)
@@ -24,20 +24,21 @@ Helpdesk SaaS charges per AI resolution and keeps your customer data on their cl
 
 Every AI action is logged (context used, tools called, tokens, cost, outcome).
 
-## Planned v1
+## Features
 
-- Unified inbox: email + website widget, assignment, tags, internal notes, macros, search
-- Customer sidebar: profile, orders, tracking, conversation history
-- Shopify / WooCommerce order sync (read-only snapshots)
+- Unified inbox: email (IMAP or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
+- Saved views, a ⌘K command palette, an in-app notification center, keyboard shortcuts, a getting-started checklist
+- Customer sidebar: profile, orders, tracking, conversation history; widget order lookup and return/exchange requests
+- Shopify / WooCommerce order sync (read-only snapshots), history import, CatalogHound product catalog
 - Knowledge base (policies, FAQ, product catalog) with RAG retrieval
-- Intent classification, tiered AI replies, usage & cost dashboard
-- Basic automation rules, business hours, auto-replies
-- CSAT surveys and team performance report
-- English/Chinese UI, dark mode, single Docker image + compose
+- Intent classification, tiered AI replies, usage & cost dashboard and budgets
+- Automation rules, business hours, SLA targets, auto-assignment (store or team), webhooks, API tokens
+- CSAT surveys, team and AI reports; store-scoped agents, two-factor sign-in, audit log
+- English/Chinese UI, dark mode, single Docker image + compose, S3-compatible attachment storage, Prometheus metrics
 
-Roadmap and milestones: [docs/plan.md](docs/plan.md).
+Roadmap: [docs/roadmap.md](docs/roadmap.md); original plan: [docs/plan.md](docs/plan.md).
 
-## Quick start (once v1 ships)
+## Quick start
 
 ```bash
 mkdir chathound && cd chathound

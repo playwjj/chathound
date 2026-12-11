@@ -18,12 +18,13 @@ const tabs = computed(() =>
     { key: 'webhooks', label: t('Webhooks'), perm: 'webhooks.manage', comp: defineAsyncComponent(() => import('./settings/WebhooksTab.vue')) },
     { key: 'health', label: t('System health'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/HealthTab.vue')) },
     { key: 'agents', label: t('Agents'), perm: 'users.manage', comp: defineAsyncComponent(() => import('./settings/AgentsTab.vue')) },
+    { key: 'teams', label: t('Teams'), perm: 'users.manage', comp: defineAsyncComponent(() => import('./settings/TeamsTab.vue')) },
     { key: 'tokens', label: t('API tokens'), perm: 'tokens.manage', comp: defineAsyncComponent(() => import('./settings/TokensTab.vue')) },
     { key: 'audit', label: t('Audit log'), perm: 'audit.read', comp: defineAsyncComponent(() => import('./settings/AuditTab.vue')) },
   ].filter((x) => can(x.perm)),
 );
 const current = computed(() => tabs.value.find((x) => x.key === route.params.tab) ?? tabs.value[0]);
-const needsStore = computed(() => current.value && !['stores', 'agents', 'tokens', 'audit', 'macros', 'webhooks', 'health'].includes(current.value.key) && !session.storeId);
+const needsStore = computed(() => current.value && !['stores', 'agents', 'teams', 'tokens', 'audit', 'macros', 'webhooks', 'health'].includes(current.value.key) && !session.storeId);
 </script>
 
 <template>

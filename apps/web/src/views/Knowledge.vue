@@ -30,6 +30,7 @@ async function load() {
 onMounted(async () => {
   await load();
   // Opened from a knowledge gap: start an article for that question.
+  if (typeof route.query.open === 'string') await openArticle(route.query.open);
   if (route.query.new) {
     edit();
     form.title = String(route.query.title ?? '');
@@ -45,6 +46,16 @@ watch([source, q], () => {
   void load();
 });
 
+async function openArticle(id: string) {
+  edit(await api.get(`/kb/articles/${id}`));
+  void router.replace({ query: {} });
+}
+watch(
+  () => route.query.open,
+  (id) => {
+    if (typeof id === 'string' && id) void openArticle(id);
+  },
+);
 function edit(row?: any) {
   editing.value = row ?? {};
   form.title = row?.title ?? '';

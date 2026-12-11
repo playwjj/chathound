@@ -18,6 +18,11 @@ class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional({ enum: STATUSES }) @IsOptional() @IsIn(STATUSES) status?: string;
   @ApiPropertyOptional({ description: 'me, unassigned, or a user id' }) @IsOptional() @IsString() assignee?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() channelId?: string;
+  @ApiPropertyOptional({ description: "A team id, 'mine' (my teams) or 'none'" }) @IsOptional() @IsString() teamId?: string;
+  @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) intent?: string;
+  @ApiPropertyOptional({ enum: ['A', 'B', 'C'] }) @IsOptional() @IsIn(['A', 'B', 'C']) aiTier?: string;
+  @ApiPropertyOptional({ description: 'Waiting for a reply past the SLA' }) @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() slaOverdue?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() customerId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() tag?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() needsHuman?: boolean;
@@ -33,6 +38,7 @@ class UpdateConversationDto {
   @ApiPropertyOptional({ enum: STATUSES }) @IsOptional() @IsIn(STATUSES) status?: ConversationStatus;
   @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: string;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() assigneeId?: string | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Hand the conversation to a team (null removes it)' }) @IsOptional() @IsString() teamId?: string | null;
   @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() snoozedUntil?: Date;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) tags?: string[];
   @ApiPropertyOptional() @IsOptional() @IsBoolean() needsHuman?: boolean;
@@ -58,6 +64,7 @@ class BulkDto {
   @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) ids: string[];
   @ApiPropertyOptional({ enum: STATUSES }) @IsOptional() @IsIn(STATUSES) status?: ConversationStatus;
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() assigneeId?: string | null;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() teamId?: string | null;
   @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) addTags?: string[];
 }

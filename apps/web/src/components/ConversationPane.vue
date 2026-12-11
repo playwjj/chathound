@@ -33,6 +33,7 @@ interface Message {
 const conv = ref<any>(null);
 const messages = ref<Message[]>([]);
 const agents = ref<Array<{ id: string; displayName: string }>>([]);
+const teams = ref<Array<{ id: string; name: string }>>([]);
 const macros = ref<Array<{ id: string; name: string; body: string }>>([]);
 const timeline = ref<HTMLElement | null>(null);
 
@@ -112,9 +113,20 @@ onBeforeUnmount(() => window.removeEventListener('chd:compose', onCompose));
 onMounted(async () => {
   await load();
   agents.value = await api.get('/users/directory');
+  teams.value = await api.get<Array<{ id: string; name: string }>>('/teams').catch(() => []);
   macros.value = await api.get('/macros', { storeId: session.storeId });
 });
 watch(() => props.live, () => load(true));
+// Opening a conversation reads its notifications.
+watch(
+  () => props.id,
+  async (id) => {
+    if (!id) return;
+    const r = await api.post<{ unread: number }>('/notifications/read-all', { conversationId: id }).catch(() => null);
+    if (r) window.dispatchEvent(new Event('chd:notify'));
+  },
+  { immediate: true },
+);
 
 async function patch(body: Record<string, unknown>) {
   try {
@@ -281,6 +293,9 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
           <div class="title ellipsis">{{ conv.customer.name || conv.customer.email || t('Visitor') }} <span class="muted">#{{ conv.number }}</span></div>
           <div class="muted small ellipsis">{{ conv.subject }} · {{ conv.channel.name }}<span v-if="conv.sla?.breached" class="sla-late"> · {{ t('SLA overdue') }}</span><span v-else-if="conv.sla?.dueAt"> · {{ t('Reply due') }} {{ dateTime(conv.sla.dueAt) }}</span></div>
         </div>
+        <el-select v-if="can('inbox.manage') && teams.length" :model-value="conv.team?.id ?? ''" size="small" style="width: 130px" :placeholder="t('Team')" clearable @update:model-value="patch({ teamId: $event || null })">
+          <el-option v-for="tm in teams" :key="tm.id" :label="tm.name" :value="tm.id" />
+        </el-select>
         <el-select v-if="can('inbox.manage')" :model-value="conv.assignee?.id ?? ''" size="small" style="width: 150px" :placeholder="t('Assign')" clearable @update:model-value="patch({ assigneeId: $event || null })">
           <el-option v-for="a in agents" :key="a.id" :label="a.displayName" :value="a.id" />
         </el-select>

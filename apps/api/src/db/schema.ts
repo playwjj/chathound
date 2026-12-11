@@ -58,6 +58,43 @@ export interface UserRolesTable {
   role_id: string;
 }
 
+export interface NotificationsTable {
+  id: string;
+  user_id: string;
+  kind: string;
+  conversation_id: string;
+  message_id: string | null;
+  actor_name: Generated<string>;
+  text: Generated<string>;
+  read_at: Ts | null;
+  created_at: Ts;
+}
+
+export interface SavedViewsTable {
+  id: string;
+  owner_id: string;
+  shared: Generated<number>;
+  name: string;
+  filters: string;
+  position: Generated<number>;
+  created_at: Ts;
+  updated_at: Ts;
+}
+
+export interface TeamsTable {
+  id: string;
+  name: string;
+  description: Generated<string>;
+  auto_assign: Generated<number>;
+  created_at: Ts;
+  updated_at: Ts;
+}
+
+export interface TeamMembersTable {
+  team_id: string;
+  user_id: string;
+}
+
 export interface UserStoresTable {
   user_id: string;
   store_id: string;
@@ -215,6 +252,7 @@ export interface ConversationsTable {
   status: string;
   priority: string;
   assignee_id: string | null;
+  team_id: Generated<string | null>;
   snoozed_until: Ts | null;
   language: string | null;
   intent: string | null;
@@ -431,6 +469,10 @@ export interface DB {
   roles: RolesTable;
   user_roles: UserRolesTable;
   user_stores: UserStoresTable;
+  teams: TeamsTable;
+  saved_views: SavedViewsTable;
+  notifications: NotificationsTable;
+  team_members: TeamMembersTable;
   sessions: SessionsTable;
   login_challenges: LoginChallengesTable;
   app_settings: AppSettingsTable;

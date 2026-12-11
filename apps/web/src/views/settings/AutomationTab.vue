@@ -8,6 +8,7 @@ import { t } from '../../i18n';
 const INTENTS = ['order_status', 'order_tracking', 'shipping_policy', 'return_policy', 'store_info', 'product_question', 'sizing', 'general', 'greeting', 'refund_request', 'cancellation', 'discount_request', 'compensation', 'complaint', 'delivery_promise', 'spam'];
 const rules = ref<any[]>([]);
 const agents = ref<any[]>([]);
+const teams = ref<Array<{ id: string; name: string }>>([]);
 const editing = ref<any>(null);
 const f = reactive<any>({});
 
@@ -17,6 +18,7 @@ async function load() {
 onMounted(async () => {
   await load();
   agents.value = await api.get('/users/directory');
+  teams.value = await api.get('/teams');
 });
 
 function edit(r?: any) {
@@ -35,6 +37,7 @@ function edit(r?: any) {
     orderTotalMin: c.orderTotalMin ?? undefined,
     addTags: (a.addTags ?? []).join(', '),
     assignTo: a.assignTo ?? '',
+    assignTeam: a.assignTeam ?? '',
     priority: a.priority ?? '',
     status: a.status ?? '',
     reply: a.reply ?? '',
@@ -55,6 +58,7 @@ async function save() {
   const actions: any = {};
   if (list(f.addTags).length) actions.addTags = list(f.addTags);
   if (f.assignTo) actions.assignTo = f.assignTo;
+  if (f.assignTeam) actions.assignTeam = f.assignTeam;
   if (f.priority) actions.priority = f.priority;
   if (f.status) actions.status = f.status;
   if (f.reply.trim()) actions.reply = f.reply;
@@ -138,6 +142,9 @@ function describe(r: any) {
           <el-form-item :label="t('Add tags')" class="grow"><el-input v-model="f.addTags" /></el-form-item>
           <el-form-item :label="t('Assign to')" class="grow">
             <el-select v-model="f.assignTo" clearable><el-option v-for="a in agents" :key="a.id" :label="a.displayName" :value="a.id" /></el-select>
+          </el-form-item>
+          <el-form-item v-if="teams.length" :label="t('Hand to team')" class="grow">
+            <el-select v-model="f.assignTeam" clearable><el-option v-for="tm in teams" :key="tm.id" :label="tm.name" :value="tm.id" /></el-select>
           </el-form-item>
         </div>
         <div class="row">

@@ -11,6 +11,14 @@ import { SYSTEM_ACTOR } from './auth/actor.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
 import { AccessService } from './auth/access.service.js';
+import { TeamsService } from './teams/teams.service.js';
+import { TeamsController } from './teams/teams.controller.js';
+import { ViewsService } from './conversations/views.service.js';
+import { ViewsController } from './conversations/views.controller.js';
+import { InboxNotificationsService } from './notifications/inbox-notifications.service.js';
+import { NotificationsController } from './notifications/notifications.controller.js';
+import { SearchController } from './search/search.controller.js';
+import { OnboardingController } from './onboarding/onboarding.controller.js';
 import { Public, RequirePermissions } from './auth/decorators.js';
 import { validatePasswordStrength } from './auth/password.js';
 import { ApiError, notFound } from './common/errors.js';
@@ -145,12 +153,20 @@ export class SystemController {
     MacrosController,
     AttachmentsController,
     EventsController,
+    TeamsController,
+    ViewsController,
+    NotificationsController,
+    SearchController,
+    OnboardingController,
     ...FEATURE_CONTROLLERS,
   ],
   providers: [
     Bootstrap,
     AuthService,
     AccessService,
+    TeamsService,
+    ViewsService,
+    InboxNotificationsService,
     TwoFactorService,
     SettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },

@@ -64,6 +64,8 @@ cd apps/api && DB_PORT=13307 DB_PASSWORD=devpass SECRET_KEY=$(openssl rand -base
 pnpm --filter @chathound/web dev
 
 pnpm test        # API end-to-end tests (TEST_DB_PORT=13307 TEST_DB_PASSWORD=devpass by default)
+# browser tests against a running instance started with CHATHOUND_FAKE_EXTERNAL=1 on a throwaway database
+E2E_BASE_URL=http://localhost:3300 pnpm e2e
 pnpm typecheck && pnpm build
 ```
 

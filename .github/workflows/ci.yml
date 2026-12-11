@@ -37,3 +37,60 @@ jobs:
           TEST_DB_USER: chathound
           TEST_DB_PASSWORD: test
           TEST_DB_NAME: chathound_test
+
+  e2e:
+    runs-on: ubuntu-latest
+    services:
+      mariadb:
+        image: mariadb:11.4
+        env:
+          MARIADB_ROOT_PASSWORD: root
+          MARIADB_USER: chathound
+          MARIADB_PASSWORD: test
+          MARIADB_DATABASE: chathound_e2e
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="healthcheck.sh --connect --innodb_initialized"
+          --health-interval=5s --health-timeout=3s --health-retries=20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - name: Start ChatHound (fake external services, empty database)
+        working-directory: apps/api
+        env:
+          CHATHOUND_FAKE_EXTERNAL: "1"
+          DB_HOST: 127.0.0.1
+          DB_PORT: 3306
+          DB_USER: chathound
+          DB_PASSWORD: test
+          DB_NAME: chathound_e2e
+          SECRET_KEY: e2e-secret-key-e2e-secret-key-0123456789abc
+          ADMIN_USERNAME: admin
+          ADMIN_PASSWORD: Kestrel7413
+          PORT: 3300
+          PUBLIC_URL: http://localhost:3300
+          FILES_DIR: /tmp/chathound-files
+        run: |
+          nohup node dist/main.js > /tmp/chathound.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://localhost:3300/healthz && exit 0; sleep 1; done
+          cat /tmp/chathound.log; exit 1
+      - run: pnpm --filter @chathound/e2e exec playwright install --with-deps chromium
+      - run: pnpm --filter @chathound/e2e test
+        env:
+          E2E_BASE_URL: http://localhost:3300
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: e2e-report
+          path: |
+            apps/e2e/playwright-report
+            apps/e2e/test-results
+          retention-days: 7
+      - if: failure()
+        run: cat /tmp/chathound.log

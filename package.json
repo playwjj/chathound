@@ -7,7 +7,8 @@
     "dev": "pnpm --parallel --filter @chathound/api --filter @chathound/web dev",
     "build": "pnpm -r build",
     "typecheck": "pnpm -r typecheck",
-    "test": "pnpm --filter @chathound/api test"
+    "test": "pnpm --filter @chathound/api test",
+    "e2e": "pnpm --filter @chathound/e2e test"
   },
   "engines": {
     "node": ">=22"

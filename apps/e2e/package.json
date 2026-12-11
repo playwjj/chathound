@@ -1,0 +1,15 @@
+{
+  "name": "@chathound/e2e",
+  "version": "1.5.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.57.0",
+    "@types/node": "^22.20.7",
+    "typescript": "5.9.3"
+  }
+}

@@ -2,7 +2,7 @@
 
 **自托管的电商 AI 客服台。** 统一收件箱（邮件 + 网站 widget）、每个会话旁边的订单上下文、AI 回复走*你自己的*模型 key——顾客数据不出你的服务器。
 
-> 状态：v1.0.0。策划见 [docs/plan.md](docs/plan.md)，实现说明见 [docs/architecture.md](docs/architecture.md)。
+> 状态：v1.1.0。策划见 [docs/plan.md](docs/plan.md)，实现说明见 [docs/architecture.md](docs/architecture.md)。
 
 [English](README.md)
 

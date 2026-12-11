@@ -109,13 +109,17 @@ function onCommand(cmd: string) {
   </div>
 </template>
 
+<style>
+/* Unscoped: rail buttons also live in child components (bell, checklist). */
+.rail .rail-item { width: 60px; padding: 8px 0; border-radius: 8px; color: var(--ch-rail-text); text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; background: none; border: 0; cursor: pointer; text-align: center; line-height: 1.2; }
+.rail .rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
+.rail .rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.12); }
+</style>
+
 <style scoped>
 .shell { display: flex; height: 100%; }
 .rail { width: 72px; background: var(--ch-rail); display: flex; flex-direction: column; align-items: center; padding: 12px 0; gap: 4px; flex-shrink: 0; }
 .logo { width: 36px; height: 36px; border-radius: 10px; background: var(--ch-brand); color: #fff; font-weight: 700; display: flex; align-items: center; justify-content: center; margin-bottom: 12px; }
-.rail-item { width: 60px; padding: 8px 0; border-radius: 8px; color: var(--ch-rail-text); text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; background: none; border: 0; cursor: pointer; text-align: center; line-height: 1.2; }
-.rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
-.rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.12); }
 .me { cursor: pointer; margin-top: 8px; position: relative; }
 .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ch-rail); }
 .dot.online { background: #22c55e; }

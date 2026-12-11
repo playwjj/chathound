@@ -10,6 +10,9 @@ test('command palette finds a conversation and opens it', async ({ page }) => {
   await signIn(page);
   await useStore(page, store.id);
   await page.goto('/inbox');
+  // Wait for the console (and its global shortcut) before pressing it.
+  await expect(page.getByRole('button', { name: /^Search/ })).toBeVisible();
+  await expect(page.locator('.folders')).toBeVisible();
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.locator('.cmdk');
   await expect(palette).toBeVisible();

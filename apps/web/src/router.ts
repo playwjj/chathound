@@ -6,6 +6,7 @@ export const router = createRouter({
   routes: [
     { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
     { path: '/password', component: () => import('./views/ChangePassword.vue') },
+    { path: '/two-factor', component: () => import('./views/TwoFactorRequired.vue') },
     {
       path: '/',
       component: () => import('./components/AppShell.vue'),
@@ -28,6 +29,7 @@ router.beforeEach(async (to) => {
   if (to.meta.public) return true;
   if (!session.me) return { path: '/login', query: { next: to.fullPath } };
   if (session.me.mustChangePassword && to.path !== '/password') return '/password';
+  if (!session.me.mustChangePassword && session.me.twoFactor?.setupRequired && to.path !== '/two-factor') return '/two-factor';
   const perm = to.meta.perm as string | undefined;
   if (perm && !can(perm)) return to.path === '/inbox' ? '/profile' : '/inbox';
   return true;

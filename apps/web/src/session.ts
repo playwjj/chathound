@@ -8,6 +8,7 @@ export interface Me {
   email: string | null;
   language: string;
   mustChangePassword: boolean;
+  twoFactor: { policy: 'off' | 'optional' | 'required'; enabled: boolean; setupRequired: boolean };
   permissions: string[];
 }
 
@@ -30,7 +31,7 @@ export const session = reactive<{ me: Me | null; loaded: boolean; stores: Store[
 export async function loadSession(): Promise<Me | null> {
   try {
     session.me = await api.get<Me>('/auth/me');
-    if (!session.me.mustChangePassword) await loadStores();
+    if (!session.me.mustChangePassword && !session.me.twoFactor?.setupRequired) await loadStores();
   } catch {
     session.me = null;
   }

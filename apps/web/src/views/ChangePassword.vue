@@ -15,9 +15,9 @@ async function submit() {
   busy.value = true;
   try {
     await api.put('/auth/password', { currentPassword: current.value, newPassword: next.value });
-    await loadSession();
+    const me = await loadSession();
     ElMessage.success(t('Password changed'));
-    router.replace('/inbox');
+    router.replace(me?.twoFactor?.setupRequired ? '/two-factor' : '/inbox');
   } catch (e) {
     ElMessage.error(errorText(e));
   } finally {

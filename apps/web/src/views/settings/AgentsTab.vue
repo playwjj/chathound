@@ -1,23 +1,38 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref } from 'vue';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorText } from '../../api';
 import { session } from '../../session';
 import { t } from '../../i18n';
 import { timeAgo } from '../../format';
 
 const users = ref<any[]>([]);
+const policy = ref<'off' | 'optional' | 'required'>('optional');
 const roles = ref<any[]>([]);
 const editing = ref<any>(null);
 const f = reactive({ username: '', displayName: '', email: '', password: '', roleIds: [] as string[], isActive: true });
 
 async function load() {
   [users.value, roles.value] = await Promise.all([api.get('/users'), api.get('/roles')]);
+  policy.value = (await api.get('/settings')).twoFactor;
 }
 onMounted(load);
 function edit(u?: any) {
   editing.value = u ?? {};
   Object.assign(f, { username: u?.username ?? '', displayName: u?.displayName ?? '', email: u?.email ?? '', password: '', roleIds: u?.roles.map((r: any) => r.id) ?? [roles.value.find((r) => r.code === 'agent')?.id].filter(Boolean), isActive: u?.isActive ?? true });
+}
+async function setPolicy(v: string) {
+  try {
+    policy.value = (await api.patch('/settings', { twoFactor: v })).twoFactor;
+    ElMessage.success(t('Saved'));
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+async function reset2fa() {
+  await ElMessageBox.confirm(t('Remove this agent\'s authenticator? They are signed out and set it up again.'), { type: 'warning' });
+  await api.post(`/users/${editing.value.id}/reset-two-factor`);
+  ElMessage.success(t('Saved'));
 }
 async function save() {
   try {
@@ -43,6 +58,14 @@ async function save() {
       <h1 class="grow" style="margin: 0">{{ t('Agents') }}</h1>
       <el-button type="primary" @click="edit()">{{ t('Add agent') }}</el-button>
     </div>
+    <div class="card row" style="margin-bottom: 12px">
+      <span class="grow">{{ t('Two-factor sign-in') }}</span>
+      <el-radio-group :model-value="policy" size="small" @update:model-value="setPolicy($event as string)">
+        <el-radio-button value="off">{{ t('Off') }}</el-radio-button>
+        <el-radio-button value="optional">{{ t('Optional') }}</el-radio-button>
+        <el-radio-button value="required">{{ t('Required for everyone') }}</el-radio-button>
+      </el-radio-group>
+    </div>
     <el-table :data="users" class="card" style="padding: 0" @row-click="edit">
       <el-table-column prop="displayName" :label="t('Name')" min-width="140" />
       <el-table-column prop="username" :label="t('Username')" width="140" />
@@ -54,7 +77,7 @@ async function save() {
       <el-form label-position="top">
         <el-form-item v-if="!editing?.id" :label="t('Username')"><el-input v-model="f.username" /></el-form-item>
         <el-form-item :label="t('Display name')"><el-input v-model="f.displayName" /></el-form-item>
-        <el-form-item :label="t('Email')"><el-input v-model="f.email" /></el-form-item>
+        <el-form-item :label="t('Email address')"><el-input v-model="f.email" /></el-form-item>
         <el-form-item :label="editing?.id ? t('New temporary password (optional)') : t('Temporary password')"><el-input v-model="f.password" type="password" show-password /></el-form-item>
         <template v-if="editing?.id !== session.me?.id">
           <el-form-item :label="t('Roles')">
@@ -63,6 +86,7 @@ async function save() {
           <el-checkbox v-if="editing?.id" v-model="f.isActive">{{ t('Active') }}</el-checkbox>
         </template>
         <p class="muted small">{{ t('The agent chooses their own password at first sign-in.') }}</p>
+        <el-button v-if="editing?.id && editing.id !== session.me?.id" size="small" @click="reset2fa">{{ t('Reset two-factor (lost phone)') }}</el-button>
       </el-form>
       <template #footer>
         <el-button @click="editing = null">{{ t('Cancel') }}</el-button>

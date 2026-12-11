@@ -20,8 +20,10 @@ export class AuthGuard implements CanActivate {
     const actor = await this.auth.actorFromRequest(req);
     if (!actor) throw new ApiError(HttpStatus.UNAUTHORIZED, 'unauthorized', 'Authentication required');
     req.actor = actor;
-    if (actor.mustChangePassword && !this.reflector.getAllAndOverride<boolean>(ACCOUNT_SETUP_KEY, targets)) {
-      throw new ApiError(HttpStatus.FORBIDDEN, 'password_change_required', 'Set a new password first (PUT /v1/auth/password)');
+    if ((actor.mustChangePassword || actor.twoFactorSetupRequired) && !this.reflector.getAllAndOverride<boolean>(ACCOUNT_SETUP_KEY, targets)) {
+      throw actor.mustChangePassword
+        ? new ApiError(HttpStatus.FORBIDDEN, 'password_change_required', 'Set a new password first (PUT /v1/auth/password)')
+        : new ApiError(HttpStatus.FORBIDDEN, 'two_factor_setup_required', 'Set up two-factor sign-in first (POST /v1/auth/two-factor/setup, then /enable)');
     }
     const required = this.reflector.getAllAndOverride<string[]>(PERMISSIONS_KEY, targets) ?? [];
     const missing = required.filter((p) => !can(actor, p));

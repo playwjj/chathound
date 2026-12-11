@@ -14,7 +14,27 @@ export interface UsersTable {
   is_active: Bool;
   must_change_password: Bool;
   last_login_at: Ts | null;
+  totp_secret: Generated<string | null>;
+  totp_pending_secret: Generated<string | null>;
+  totp_enabled_at: Generated<Ts | null>;
+  totp_last_step: Generated<number | null>;
   created_at: Ts;
+  updated_at: Ts;
+}
+
+export interface LoginChallengesTable {
+  id: string;
+  user_id: string;
+  ip: string | null;
+  user_agent: string | null;
+  attempts: number;
+  created_at: Ts;
+  expires_at: Ts;
+}
+
+export interface AppSettingsTable {
+  name: string;
+  value: string;
   updated_at: Ts;
 }
 
@@ -135,6 +155,10 @@ export interface ChannelsTable {
   settings: string;
   secrets: string | null;
   is_active: Bool;
+  imap_uid_validity: Generated<number | string | null>;
+  imap_last_uid: Generated<number | string | null>;
+  imap_last_poll_at: Generated<Ts | null>;
+  imap_error: Generated<string | null>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -360,6 +384,8 @@ export interface DB {
   roles: RolesTable;
   user_roles: UserRolesTable;
   sessions: SessionsTable;
+  login_challenges: LoginChallengesTable;
+  app_settings: AppSettingsTable;
   api_tokens: ApiTokensTable;
   audit_logs: AuditLogsTable;
   login_failures: LoginFailuresTable;
@@ -390,3 +416,4 @@ export type ConversationRow = Selectable<ConversationsTable>;
 export type ConversationPatch = Updateable<ConversationsTable>;
 export type OrderRow = Selectable<OrderSnapshotsTable>;
 export type AiRunRow = Selectable<AiRunsTable>;
+export type ChannelRow = Selectable<ChannelsTable>;

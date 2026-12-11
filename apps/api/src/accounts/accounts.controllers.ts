@@ -6,7 +6,9 @@ import type { Request, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { clientIp, CurrentActor, type Actor } from '../auth/actor.js';
-import { AuthService, SESSION_COOKIE } from '../auth/auth.service.js';
+import { AuthService, SESSION_COOKIE, type LoginResult } from '../auth/auth.service.js';
+import { TwoFactorService } from '../auth/two-factor.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { AllowPendingAccountSetup, Public, RequirePermissions } from '../auth/decorators.js';
 import { PERMISSIONS } from '../auth/permissions.js';
 import { PageQuery } from '../common/pagination.js';
@@ -20,6 +22,16 @@ class ChangePasswordDto {
   @ApiProperty() @IsString() currentPassword: string;
   @ApiProperty() @IsString() @MaxLength(256) newPassword: string;
 }
+class SecondFactorDto {
+  @ApiProperty({ description: 'The challenge from POST /auth/login' }) @IsString() @MaxLength(128) challenge: string;
+  @ApiProperty({ description: '6-digit code from the authenticator app' }) @IsString() @MaxLength(16) code: string;
+}
+class CodeDto {
+  @ApiProperty() @IsString() @MaxLength(16) code: string;
+}
+class PasswordDto {
+  @ApiProperty() @IsString() @MaxLength(256) password: string;
+}
 class ProfileDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) displayName?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
@@ -31,16 +43,57 @@ class ProfileDto {
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly twoFactor: TwoFactorService,
     @Inject(APP_CONFIG) private readonly cfg: AppConfig,
   ) {}
+
+  /** Sets the session cookie, or hands back a challenge for the code step. */
+  private finish(r: LoginResult, res: Response) {
+    if (r.twoFactorRequired) return { twoFactorRequired: true, challenge: r.challenge, challengeExpiresAt: r.challengeExpiresAt };
+    res.cookie(SESSION_COOKIE, r.token, { httpOnly: true, sameSite: 'strict', secure: this.cfg.cookieSecure, path: '/', maxAge: this.cfg.sessionTtlHours * 3600_000 });
+    return { expiresAt: r.expiresAt, mustChangePassword: r.mustChangePassword };
+  }
 
   @Public()
   @Post('login')
   @HttpCode(200)
   async login(@Body() dto: LoginDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
-    const r = await this.auth.login(dto.username, dto.password, clientIp(req), req.headers['user-agent'] ?? null);
-    res.cookie(SESSION_COOKIE, r.token, { httpOnly: true, sameSite: 'strict', secure: this.cfg.cookieSecure, path: '/', maxAge: this.cfg.sessionTtlHours * 3600_000 });
-    return { expiresAt: r.expiresAt, mustChangePassword: r.mustChangePassword };
+    return this.finish(await this.auth.login(dto.username, dto.password, clientIp(req), req.headers['user-agent'] ?? null), res);
+  }
+
+  /** Second step when the account uses two-factor sign-in. */
+  @Public()
+  @Post('login/second-factor')
+  @HttpCode(200)
+  async secondFactor(@Body() dto: SecondFactorDto, @Req() req: Request, @Res({ passthrough: true }) res: Response) {
+    return this.finish(await this.auth.loginSecondFactor(dto.challenge, dto.code, clientIp(req), req.headers['user-agent'] ?? null), res);
+  }
+
+  @AllowPendingAccountSetup()
+  @Get('two-factor')
+  twoFactorStatus(@CurrentActor() actor: Actor) {
+    return this.twoFactor.status(actor);
+  }
+
+  /** Start setup: the secret and an otpauth:// link for the QR code. */
+  @AllowPendingAccountSetup()
+  @Post('two-factor/setup')
+  @HttpCode(200)
+  twoFactorSetup(@CurrentActor() actor: Actor) {
+    return this.twoFactor.setup(actor);
+  }
+
+  @AllowPendingAccountSetup()
+  @Post('two-factor/enable')
+  @HttpCode(200)
+  twoFactorEnable(@CurrentActor() actor: Actor, @Body() dto: CodeDto) {
+    return this.twoFactor.enable(actor, dto.code);
+  }
+
+  @Post('two-factor/disable')
+  @HttpCode(204)
+  async twoFactorDisable(@CurrentActor() actor: Actor, @Body() dto: PasswordDto) {
+    await this.twoFactor.disable(actor, dto.password);
   }
 
   @AllowPendingAccountSetup()
@@ -88,7 +141,18 @@ class UpdateUserDto {
 @ApiTags('users')
 @Controller('users')
 export class UsersController {
-  constructor(private readonly accounts: AccountsService) {}
+  constructor(
+    private readonly accounts: AccountsService,
+    private readonly twoFactor: TwoFactorService,
+  ) {}
+
+  /** Remove an agent's authenticator (lost phone). Signs them out everywhere. */
+  @Post(':id/reset-two-factor')
+  @HttpCode(204)
+  @RequirePermissions('users.manage')
+  async resetTwoFactor(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.twoFactor.reset(actor, id);
+  }
 
   @Get()
   @RequirePermissions('users.manage')
@@ -201,5 +265,28 @@ export class AuditController {
   @RequirePermissions('audit.read')
   list(@Query() q: AuditQuery) {
     return this.audit.list(q);
+  }
+}
+
+class SettingsDto {
+  @ApiPropertyOptional({ enum: ['off', 'optional', 'required'] }) @IsOptional() @IsIn(['off', 'optional', 'required']) twoFactor?: 'off' | 'optional' | 'required';
+}
+
+/** Deployment-wide settings. */
+@ApiTags('settings')
+@Controller('settings')
+export class SystemSettingsController {
+  constructor(private readonly settings: SettingsService) {}
+
+  @Get()
+  @RequirePermissions('users.manage')
+  get() {
+    return this.settings.get();
+  }
+
+  @Patch()
+  @RequirePermissions('users.manage')
+  update(@CurrentActor() actor: Actor, @Body() dto: SettingsDto) {
+    return this.settings.update(actor, dto);
   }
 }

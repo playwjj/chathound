@@ -29,6 +29,13 @@ function edit(c?: any, kind?: 'email' | 'widget') {
     smtpSecure: s.smtp?.secure ?? false,
     smtpUser: s.smtp?.username ?? '',
     smtpPassword: '',
+    imapOn: !!s.imap,
+    imapHost: s.imap?.host ?? '',
+    imapPort: s.imap?.port ?? 993,
+    imapSecure: s.imap?.secure ?? true,
+    imapUser: s.imap?.username ?? '',
+    imapMailbox: s.imap?.mailbox ?? 'INBOX',
+    imapPassword: '',
     color: s.color ?? '#4f46e5',
     position: s.position ?? 'right',
     greeting: s.greeting ?? t('Hi! How can we help you today?'),
@@ -42,14 +49,16 @@ async function save() {
   const kind = editing.value.kind;
   const settings =
     kind === 'email'
-      ? { address: form.address, fromName: form.fromName, signature: form.signature, smtp: form.smtpHost ? { host: form.smtpHost, port: Number(form.smtpPort), secure: form.smtpSecure, username: form.smtpUser } : null }
+      ? { address: form.address, fromName: form.fromName, signature: form.signature, smtp: form.smtpHost ? { host: form.smtpHost, port: Number(form.smtpPort), secure: form.smtpSecure, username: form.smtpUser } : null, imap: form.imapOn ? { host: form.imapHost, port: Number(form.imapPort), secure: form.imapSecure, username: form.imapUser, mailbox: form.imapMailbox } : null }
       : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode };
-  const secrets = form.smtpPassword ? { smtpPassword: form.smtpPassword } : undefined;
+  const secrets: Record<string, string> = {};
+  if (form.smtpPassword) secrets.smtpPassword = form.smtpPassword;
+  if (form.imapPassword) secrets.imapPassword = form.imapPassword;
   try {
     if (editing.value.id) {
-      await api.patch(`/channels/${editing.value.id}`, { name: form.name, isActive: form.isActive, settings, secrets });
+      await api.patch(`/channels/${editing.value.id}`, { name: form.name, isActive: form.isActive, settings, secrets: Object.keys(secrets).length ? secrets : undefined });
     } else {
-      const c = await api.post(`/stores/${session.storeId}/channels`, { kind, name: form.name, settings, secrets });
+      const c = await api.post(`/stores/${session.storeId}/channels`, { kind, name: form.name, settings, secrets: Object.keys(secrets).length ? secrets : undefined });
       if (c.inboundSecret) secretShown.value = c.inboundSecret;
     }
     editing.value = null;
@@ -66,6 +75,15 @@ async function testSmtp(c: any) {
   const r = await api.post(`/channels/${c.id}/test-smtp`);
   if (r.ok) ElMessage.success(t('SMTP connection works'));
   else ElMessage.error(r.error);
+}
+async function pollNow(c: any) {
+  try {
+    const r = await api.post(`/channels/${c.id}/poll-imap`);
+    ElMessage.success(t('{n} new messages', { n: r.accepted ?? 0 }));
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+  await load();
 }
 function copy(text: string) {
   void navigator.clipboard.writeText(text).then(() => ElMessage.success(t('Copied')));
@@ -90,7 +108,11 @@ function copy(text: string) {
         <el-button size="small" @click="edit(c)">{{ t('Edit') }}</el-button>
       </div>
       <template v-if="c.kind === 'email'">
-        <div class="small muted" style="margin-top: 8px">{{ t('Support address') }}: {{ c.settings.address || '—' }} · SMTP: {{ c.settings.smtp?.host || t('not set') }}</div>
+        <div class="small muted" style="margin-top: 8px">{{ t('Support address') }}: {{ c.settings.address || '—' }} · SMTP: {{ c.settings.smtp?.host || t('not set') }} · IMAP: {{ c.settings.imap?.host || t('not set') }}</div>
+        <div v-if="c.imapStatus" class="small" :class="c.imapStatus.error ? 'err' : 'muted'">
+          IMAP {{ t('Last check') }}: {{ c.imapStatus.lastPollAt ? new Date(c.imapStatus.lastPollAt).toLocaleString() : '—' }}<span v-if="c.imapStatus.error"> · {{ c.imapStatus.error }}</span>
+          <el-button size="small" text @click="pollNow(c)">{{ t('Check now') }}</el-button>
+        </div>
         <div class="small" style="margin-top: 6px">{{ t('Forward incoming mail (raw message, Content-Type: message/rfc822) to') }}:</div>
         <div class="row"><code class="code grow">POST {{ c.inbound.url }}</code><el-button size="small" text @click="copy(c.inbound.url)">{{ t('Copy') }}</el-button></div>
         <div class="small muted">Authorization: Bearer &lt;{{ t('inbound secret') }}&gt;</div>
@@ -121,6 +143,20 @@ function copy(text: string) {
             <el-form-item :label="t('Password')" class="grow"><el-input v-model="form.smtpPassword" type="password" show-password :placeholder="editing?.secrets?.smtpPassword || ''" /></el-form-item>
           </div>
           <p class="muted small">{{ t('Set up SPF and DKIM for your domain with your mail provider so replies are delivered.') }}</p>
+          <h4><el-checkbox v-model="form.imapOn">{{ t('Also fetch mail by IMAP (instead of or besides forwarding)') }}</el-checkbox></h4>
+          <template v-if="form.imapOn">
+            <div class="row">
+              <el-form-item :label="t('Host')" class="grow"><el-input v-model="form.imapHost" placeholder="imap.example.com" /></el-form-item>
+              <el-form-item :label="t('Port')" style="width: 90px"><el-input v-model="form.imapPort" /></el-form-item>
+              <el-form-item label="TLS" style="width: 60px"><el-switch v-model="form.imapSecure" /></el-form-item>
+            </div>
+            <div class="row">
+              <el-form-item :label="t('Username')" class="grow"><el-input v-model="form.imapUser" /></el-form-item>
+              <el-form-item :label="t('Password')" class="grow"><el-input v-model="form.imapPassword" type="password" show-password :placeholder="editing?.secrets?.imapPassword || ''" /></el-form-item>
+              <el-form-item :label="t('Folder')" style="width: 110px"><el-input v-model="form.imapMailbox" /></el-form-item>
+            </div>
+            <p class="muted small">{{ t('Checked every 2 minutes. The first check takes the last 3 days only; messages are left in the mailbox.') }}</p>
+          </template>
         </template>
         <template v-else>
           <div class="row">
@@ -149,4 +185,5 @@ function copy(text: string) {
 .ch { margin-bottom: 12px; }
 .code { display: block; background: var(--ch-surface-2); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: nowrap; }
 h4 { margin: 8px 0; }
+.err { color: #e5484d; }
 </style>

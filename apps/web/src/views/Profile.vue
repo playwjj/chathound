@@ -3,10 +3,29 @@ import { reactive } from 'vue';
 import { ElMessage } from 'element-plus';
 import { api, errorText } from '../api';
 import { session } from '../session';
-import { t, LOCALES, setLocale } from '../i18n';
+import { t, LOCALES, setLocale, locale } from '../i18n';
 import { themeMode, setTheme } from '../theme';
+import { ref } from 'vue';
+import { ElMessageBox } from 'element-plus';
+import { loadSession } from '../session';
+import TwoFactorSetup from '../components/TwoFactorSetup.vue';
 
-const form = reactive({ displayName: session.me?.displayName ?? '', email: session.me?.email ?? '', language: session.me?.language ?? 'en' });
+const settingUp = ref(false);
+async function refresh2fa() {
+  settingUp.value = false;
+  await loadSession();
+}
+async function disable2fa() {
+  const { value } = await ElMessageBox.prompt(t('Enter your password to turn two-factor sign-in off'), { inputType: 'password' });
+  try {
+    await api.post('/auth/two-factor/disable', { password: value });
+    await loadSession();
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+
+const form = reactive({ displayName: session.me?.displayName ?? '', email: session.me?.email ?? '', language: locale.value });
 const pw = reactive({ current: '', next: '' });
 
 async function save() {
@@ -35,7 +54,7 @@ async function changePassword() {
     <div class="card" style="max-width: 520px">
       <el-form label-position="top">
         <el-form-item :label="t('Display name')"><el-input v-model="form.displayName" /></el-form-item>
-        <el-form-item :label="t('Email')"><el-input v-model="form.email" /></el-form-item>
+        <el-form-item :label="t('Email address')"><el-input v-model="form.email" /></el-form-item>
         <el-form-item :label="t('Language')">
           <el-select v-model="form.language"><el-option v-for="l in LOCALES" :key="l.code" :label="l.label" :value="l.code" /></el-select>
         </el-form-item>
@@ -48,6 +67,17 @@ async function changePassword() {
         </el-form-item>
         <el-button type="primary" @click="save">{{ t('Save') }}</el-button>
       </el-form>
+    </div>
+    <div v-if="session.me?.twoFactor && session.me.twoFactor.policy !== 'off'" class="card" style="max-width: 520px; margin-top: 16px">
+      <h3 style="margin-top: 0">{{ t('Two-factor sign-in') }}</h3>
+      <template v-if="session.me.twoFactor.enabled">
+        <p>{{ t('On: sign-in asks for a code from your authenticator app.') }}</p>
+        <el-button v-if="session.me.twoFactor.policy !== 'required'" @click="disable2fa">{{ t('Turn off') }}</el-button>
+      </template>
+      <template v-else>
+        <TwoFactorSetup v-if="settingUp" @done="refresh2fa" />
+        <el-button v-else type="primary" @click="settingUp = true">{{ t('Set up') }}</el-button>
+      </template>
     </div>
     <div class="card" style="max-width: 520px; margin-top: 16px">
       <h3 style="margin-top: 0">{{ t('Change password') }}</h3>

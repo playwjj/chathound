@@ -1,6 +1,6 @@
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
-import type { ChannelsTable } from '../db/schema.js';
+import type { ChannelRow } from '../db/schema.js';
 import { ApiError, invalid, notFound } from '../common/errors.js';
 import { randomToken, sha256 } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
@@ -11,7 +11,7 @@ import { DEFAULT_WIDGET_SETTINGS, type WidgetChannelSettings } from '../stores/s
 import { isOpen, type BusinessHours } from '../stores/business-hours.js';
 
 export interface Visitor {
-  channel: ChannelsTable;
+  channel: ChannelRow;
   settings: WidgetChannelSettings;
   customerId: string;
 }
@@ -67,7 +67,7 @@ export class WidgetService {
     return { visitorToken: fresh };
   }
 
-  private async visitorByToken(channel: ChannelsTable, token: string) {
+  private async visitorByToken(channel: ChannelRow, token: string) {
     if (!token?.startsWith('wv_')) return null;
     return this.db
       .selectFrom('customer_identities')

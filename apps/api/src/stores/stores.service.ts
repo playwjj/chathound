@@ -1,7 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
-import type { ChannelsTable, StoresTable } from '../db/schema.js';
+import type { ChannelRow, StoresTable } from '../db/schema.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
@@ -20,6 +20,8 @@ export interface EmailChannelSettings {
   signature: string;
   /** Outbound transport. */
   smtp: { host: string; port: number; secure: boolean; username: string } | null;
+  /** Optional: fetch mail from this mailbox (password in secrets.imapPassword). Forwarding is the main path. */
+  imap: { host: string; port: number; secure: boolean; username: string; mailbox: string } | null;
 }
 
 export interface WidgetChannelSettings {
@@ -34,7 +36,7 @@ export interface WidgetChannelSettings {
   offlineMode: 'message' | 'hide';
 }
 
-export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null };
+export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null, imap: null };
 export const DEFAULT_WIDGET_SETTINGS: WidgetChannelSettings = {
   color: '#4f46e5',
   position: 'right',
@@ -143,7 +145,7 @@ export class StoresService {
   }
 
   // ---------- channels ----------
-  channelView(c: ChannelsTable) {
+  channelView(c: ChannelRow) {
     const settings = parseJson<Record<string, unknown>>(c.settings, {});
     const secrets = c.secrets ? parseJson<Record<string, string>>(this.box.decrypt(c.secrets), {}) : {};
     const base = `${this.cfg.publicUrl}`;
@@ -162,6 +164,9 @@ export class StoresService {
           url: `${base}/v1/inbound/email/${c.public_key}`,
           authorization: 'Bearer <inbound secret>',
         },
+      }),
+      ...(c.kind === 'email' && {
+        imapStatus: settings.imap ? { lastPollAt: c.imap_last_poll_at, error: c.imap_error } : null,
       }),
       ...(c.kind === 'widget' && {
         snippet: `<script src="${base}/widget/widget.js" data-channel="${c.public_key}" async></script>`,
@@ -182,7 +187,7 @@ export class StoresService {
     return c;
   }
 
-  channelSecrets(c: ChannelsTable): Record<string, string> {
+  channelSecrets(c: ChannelRow): Record<string, string> {
     return c.secrets ? parseJson<Record<string, string>>(this.box.decrypt(c.secrets), {}) : {};
   }
 
@@ -195,6 +200,8 @@ export class StoresService {
       const s = out as unknown as EmailChannelSettings;
       if (s.address && !/^[^@\s]+@[^@\s]+$/.test(s.address)) throw invalid('Support address is not an email address');
       if (s.smtp && (!s.smtp.host || !s.smtp.port)) throw invalid('SMTP needs a host and a port');
+      if (s.imap && (!s.imap.host || !s.imap.port || !s.imap.username)) throw invalid('IMAP needs a host, a port and a username');
+      if (s.imap) s.imap.mailbox ||= 'INBOX';
     } else {
       const s = out as unknown as WidgetChannelSettings;
       if (!/^#[0-9a-fA-F]{6}$/.test(String(s.color))) throw invalid('Color is #RRGGBB');

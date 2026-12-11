@@ -11,9 +11,20 @@ import { clientIp, type Actor } from './actor.js';
 import { LoginRateLimiter } from './rate-limit.js';
 import { hashPassword, validatePasswordStrength, verifyPassword } from './password.js';
 import { WILDCARD } from './permissions.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { SecretBox } from '../common/secrets.js';
+import { verifyTotp } from './totp.js';
 
 export const SESSION_COOKIE = 'chd_session';
 export const TOKEN_PREFIX = 'chd_';
+
+/** How long the code step may follow the password step, and how many wrong codes it allows. */
+const CHALLENGE_MS = 5 * 60_000;
+const CHALLENGE_ATTEMPTS = 5;
+
+export type LoginResult =
+  | { token: string; expiresAt: Date; mustChangePassword: boolean; twoFactorRequired?: undefined }
+  | { twoFactorRequired: true; challenge: string; challengeExpiresAt: Date };
 
 const DUMMY_HASH = 'scrypt$16384$8$1$AAAAAAAAAAAAAAAAAAAAAA==$' + Buffer.alloc(64).toString('base64');
 
@@ -25,6 +36,8 @@ export class AuthService {
     @Inject(DATABASE) private readonly db: Database,
     @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     private readonly audit: AuditService,
+    private readonly settings: SettingsService,
+    private readonly box: SecretBox,
   ) {
     this.limiter = new LoginRateLimiter(db);
   }
@@ -45,7 +58,7 @@ export class AuthService {
     return [...set].sort();
   }
 
-  async login(username: string, password: string, ip: string | null, userAgent: string | null) {
+  async login(username: string, password: string, ip: string | null, userAgent: string | null): Promise<LoginResult> {
     const wait = await this.limiter.blockedFor(ip, username);
     if (wait > 0) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'too_many_requests', `Too many failed attempts, retry in ${wait}s`);
     const user = await this.db.selectFrom('users').selectAll().where('username', '=', username).executeTakeFirst();
@@ -58,7 +71,71 @@ export class AuthService {
       );
       throw new ApiError(HttpStatus.UNAUTHORIZED, 'invalid_credentials', 'Invalid username or password');
     }
+    const { twoFactor } = await this.settings.get();
+    if (twoFactor !== 'off' && user.totp_secret) {
+      // Password is right; the session waits for the authenticator code.
+      const challenge = randomToken();
+      const now = new Date();
+      const challengeExpiresAt = new Date(now.getTime() + CHALLENGE_MS);
+      await this.db.deleteFrom('login_challenges').where('expires_at', '<', now).execute();
+      await this.db
+        .insertInto('login_challenges')
+        .values({ id: sha256(challenge), user_id: user.id, ip, user_agent: userAgent?.slice(0, 255) ?? null, attempts: 0, created_at: now, expires_at: challengeExpiresAt })
+        .execute();
+      return { twoFactorRequired: true, challenge, challengeExpiresAt };
+    }
     await this.limiter.reset(ip, username);
+    return this.startSession(user, ip, userAgent, 'password');
+  }
+
+  /** Second sign-in step: a code from the authenticator app. Wrong codes count toward the same lockout. */
+  async loginSecondFactor(challenge: string, code: string, ip: string | null, userAgent: string | null): Promise<LoginResult> {
+    const now = new Date();
+    const row = await this.db
+      .selectFrom('login_challenges')
+      .innerJoin('users', 'users.id', 'login_challenges.user_id')
+      .select(['login_challenges.id as cid', 'login_challenges.attempts', 'login_challenges.expires_at', 'users.username'])
+      .where('login_challenges.id', '=', sha256(challenge))
+      .executeTakeFirst();
+    if (!row || row.expires_at <= now) throw new ApiError(HttpStatus.UNAUTHORIZED, 'challenge_expired', 'Sign-in timed out. Enter your password again.');
+    const wait = await this.limiter.blockedFor(ip, row.username);
+    if (wait > 0) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'too_many_requests', `Too many failed attempts, retry in ${wait}s`);
+    const user = await this.db.selectFrom('users').selectAll().where('username', '=', row.username).executeTakeFirstOrThrow();
+    let ok = false;
+    if (toBool(user.is_active) && user.totp_secret) {
+      const step = verifyTotp(this.box.decrypt(user.totp_secret), code, user.totp_last_step);
+      if (step !== null) {
+        // Only one request can claim a step: replays lose.
+        const res = await this.db
+          .updateTable('users')
+          .set({ totp_last_step: step })
+          .where('id', '=', user.id)
+          .where((eb) => eb.or([eb('totp_last_step', 'is', null), eb('totp_last_step', '<', step)]))
+          .executeTakeFirst();
+        ok = Number(res.numUpdatedRows) === 1;
+      }
+    }
+    if (!ok) {
+      await this.limiter.fail(ip, row.username);
+      const attempts = row.attempts + 1;
+      if (attempts >= CHALLENGE_ATTEMPTS) await this.db.deleteFrom('login_challenges').where('id', '=', row.cid).execute();
+      else await this.db.updateTable('login_challenges').set({ attempts }).where('id', '=', row.cid).execute();
+      await this.audit.record(
+        { kind: 'system', id: 'system', name: row.username, userId: null, permissions: [], ip },
+        { action: 'auth.login_failed', entityType: 'user', entityId: user.id, changes: { step: 'second_factor' } },
+      );
+      throw new ApiError(
+        HttpStatus.UNAUTHORIZED,
+        attempts >= CHALLENGE_ATTEMPTS ? 'challenge_expired' : 'invalid_code',
+        attempts >= CHALLENGE_ATTEMPTS ? 'Too many wrong codes. Enter your password again.' : 'Invalid code',
+      );
+    }
+    await this.db.deleteFrom('login_challenges').where('id', '=', row.cid).execute();
+    await this.limiter.reset(ip, row.username);
+    return this.startSession(user, ip, userAgent, 'totp');
+  }
+
+  private async startSession(user: { id: string; username: string; must_change_password: number }, ip: string | null, userAgent: string | null, method: 'password' | 'totp'): Promise<LoginResult> {
     const token = randomToken();
     const now = new Date();
     const expiresAt = new Date(now.getTime() + this.cfg.sessionTtlHours * 3600_000);
@@ -69,7 +146,7 @@ export class AuthService {
     await this.db.updateTable('users').set({ last_login_at: now }).where('id', '=', user.id).execute();
     await this.audit.record(
       { kind: 'user', id: user.id, name: user.username, userId: user.id, permissions: [], ip },
-      { action: 'auth.login', entityType: 'user', entityId: user.id },
+      { action: 'auth.login', entityType: 'user', entityId: user.id, ...(method === 'totp' && { changes: { secondFactor: 'totp' } }) },
     );
     return { token, expiresAt, mustChangePassword: toBool(user.must_change_password) };
   }
@@ -92,7 +169,7 @@ export class AuthService {
     const row = await this.db
       .selectFrom('sessions')
       .innerJoin('users', 'users.id', 'sessions.user_id')
-      .select(['sessions.id as sid', 'sessions.expires_at', 'sessions.last_seen_at', 'users.id as uid', 'users.username', 'users.display_name', 'users.is_active', 'users.must_change_password'])
+      .select(['sessions.id as sid', 'sessions.expires_at', 'sessions.last_seen_at', 'users.id as uid', 'users.username', 'users.display_name', 'users.is_active', 'users.must_change_password', 'users.totp_secret'])
       .where('sessions.id', '=', id)
       .executeTakeFirst();
     const now = new Date();
@@ -112,6 +189,7 @@ export class AuthService {
       permissions: await this.permissionsForUser(row.uid),
       sessionId: row.sid,
       mustChangePassword: toBool(row.must_change_password),
+      twoFactorSetupRequired: !row.totp_secret && (await this.settings.get()).twoFactor === 'required',
       ip,
     };
   }
@@ -138,9 +216,10 @@ export class AuthService {
 
   async me(actor: Actor) {
     if (actor.kind !== 'user') return { kind: actor.kind, id: actor.id, name: actor.name, permissions: actor.permissions };
+    const { twoFactor } = await this.settings.get();
     const user = await this.db
       .selectFrom('users')
-      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password'])
+      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password', 'totp_secret'])
       .where('id', '=', actor.id)
       .executeTakeFirstOrThrow();
     return {
@@ -151,6 +230,7 @@ export class AuthService {
       email: user.email,
       language: user.language,
       mustChangePassword: toBool(user.must_change_password),
+      twoFactor: { policy: twoFactor, enabled: !!user.totp_secret, setupRequired: !user.totp_secret && twoFactor === 'required' },
       permissions: actor.permissions,
     };
   }

@@ -3,7 +3,7 @@ import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser';
 import nodemailer from 'nodemailer';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
-import type { ChannelsTable } from '../db/schema.js';
+import type { ChannelRow } from '../db/schema.js';
 import { ApiError, invalid } from '../common/errors.js';
 import { randomToken, sha256 } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
@@ -14,6 +14,7 @@ import { CustomersService, normaliseEmail } from '../customers/customers.service
 import { JobsService, PermanentJobError } from '../jobs/jobs.js';
 import { StoresService, type EmailChannelSettings } from '../stores/stores.service.js';
 import { FileStore } from '../common/files.js';
+import { fakeImapFetch, imapFetch, type ImapFetcher } from './imap.js';
 import { messageIds, normaliseMessageId, replySubject, sanitizeHtml, stripQuoted, htmlToText, textToHtml, ticketNumber } from './text.js';
 
 export interface OutgoingMail {
@@ -48,14 +49,15 @@ export class EmailService {
     private readonly attachments: AttachmentsService,
     private readonly files: FileStore,
     private readonly limiter: RateLimiter,
-    jobs: JobsService,
+    private readonly jobs: JobsService,
   ) {
     jobs.register({ type: 'email.send', maxAttempts: 5, run: (ctx) => this.deliver(ctx.job.payload.messageId, ctx.job.attempt, ctx.job.maxAttempts) });
+    jobs.register({ type: 'email.imap_poll', maxAttempts: 1, run: (ctx) => this.pollImap(ctx.job.payload.channelId) });
     jobs.register({ type: 'widget.followup', maxAttempts: 3, run: (ctx) => this.widgetFollowup(ctx.job.payload.messageId) });
   }
 
   /** Authenticate a forwarder: channel public key in the URL, inbound secret as Bearer token. */
-  async channelForInbound(publicKey: string, authorization: string | undefined): Promise<ChannelsTable> {
+  async channelForInbound(publicKey: string, authorization: string | undefined): Promise<ChannelRow> {
     const channel = await this.db.selectFrom('channels').selectAll().where('public_key', '=', publicKey).where('kind', '=', 'email').executeTakeFirst();
     const secret = authorization?.startsWith('Bearer ') ? authorization.slice(7).trim() : '';
     if (!channel || !channel.inbound_secret_hash || sha256(secret) !== channel.inbound_secret_hash) {
@@ -67,7 +69,7 @@ export class EmailService {
   }
 
   /** Accept one raw RFC 822 message for an email channel. Idempotent on Message-ID. */
-  async ingestRaw(channel: ChannelsTable, raw: Buffer | string): Promise<InboundResult> {
+  async ingestRaw(channel: ChannelRow, raw: Buffer | string): Promise<InboundResult> {
     if (!raw || raw.length === 0) throw invalid('Empty message');
     const mail = await simpleParser(raw);
     return this.ingestParsed(channel, mail);
@@ -79,7 +81,7 @@ export class EmailService {
     return null;
   }
 
-  async ingestParsed(channel: ChannelsTable, mail: ParsedMail): Promise<InboundResult> {
+  async ingestParsed(channel: ChannelRow, mail: ParsedMail): Promise<InboundResult> {
     const settings = parseJson<EmailChannelSettings>(channel.settings, {} as EmailChannelSettings);
     const from = this.firstAddress(mail.replyTo) ?? this.firstAddress(mail.from);
     const fromEmail = normaliseEmail(from?.address);
@@ -142,7 +144,7 @@ export class EmailService {
    * then the [#number] token in the subject. Only within the same store and
    * the same customer — a forwarded thread from someone else starts anew.
    */
-  private async findThread(channel: ChannelsTable, customerId: string, mail: ParsedMail): Promise<string | null> {
+  private async findThread(channel: ChannelRow, customerId: string, mail: ParsedMail): Promise<string | null> {
     const ids = [...messageIds(mail.inReplyTo), ...messageIds(mail.references as string | string[] | undefined)];
     if (ids.length) {
       const hit = await this.db
@@ -171,7 +173,7 @@ export class EmailService {
   }
 
   // ---------- outbound ----------
-  private transport(channel: ChannelsTable) {
+  private transport(channel: ChannelRow) {
     const settings = parseJson<EmailChannelSettings>(channel.settings, {} as EmailChannelSettings);
     if (this.cfg.fakeExternal) {
       return {
@@ -291,6 +293,56 @@ export class EmailService {
       attachments: [],
     });
     return { to: contact.email };
+  }
+
+  // ---------- IMAP (secondary inbound path) ----------
+  private fetcher(): ImapFetcher {
+    return this.cfg.fakeExternal ? fakeImapFetch : imapFetch;
+  }
+
+  /** Job: fetch new mail of one channel's IMAP mailbox and ingest it. Messages stay in the mailbox. */
+  async pollImap(channelId: string) {
+    const channel = await this.stores.channelRow(channelId);
+    const settings = parseJson<EmailChannelSettings>(channel.settings, {} as EmailChannelSettings);
+    if (channel.kind !== 'email' || channel.is_active !== 1 || !settings.imap) return { skipped: 'no IMAP' };
+    const secrets = this.stores.channelSecrets(channel);
+    const state = { uidValidity: channel.imap_uid_validity === null ? null : String(channel.imap_uid_validity), lastUid: channel.imap_last_uid === null ? null : Number(channel.imap_last_uid) };
+    let accepted = 0;
+    try {
+      const batch = await this.fetcher()({ ...settings.imap, password: secrets.imapPassword ?? '' }, state, { firstDays: 3, max: 200 });
+      let lastUid = batch.uidValidity === state.uidValidity ? state.lastUid : null;
+      for (const m of batch.messages) {
+        try {
+          const r = await this.ingestRaw(channel, m.source);
+          if (r.status === 'accepted') accepted++;
+        } catch (e) {
+          this.logger.warn(`IMAP message ${m.uid} on ${channel.name} skipped: ${e instanceof Error ? e.message : e}`);
+        }
+        lastUid = Math.max(lastUid ?? 0, m.uid);
+        // Progress is saved per message, so a crash does not re-import (and duplicates are ignored anyway).
+        await this.db.updateTable('channels').set({ imap_uid_validity: batch.uidValidity, imap_last_uid: lastUid }).where('id', '=', channel.id).execute();
+      }
+      await this.db
+        .updateTable('channels')
+        // Nothing new (or a first poll with no recent mail): continue from the mailbox's current end, never from 0.
+        .set({ imap_uid_validity: batch.uidValidity, imap_last_uid: lastUid ?? batch.highestUid, imap_last_poll_at: new Date(), imap_error: null })
+        .where('id', '=', channel.id)
+        .execute();
+      return { fetched: batch.messages.length, accepted };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      await this.db.updateTable('channels').set({ imap_last_poll_at: new Date(), imap_error: message.slice(0, 2000) }).where('id', '=', channel.id).execute();
+      throw e;
+    }
+  }
+
+  /** Queue a poll for every active email channel with IMAP set up (scheduler). */
+  async scheduleImapPolls() {
+    const rows = await this.db.selectFrom('channels').select(['id', 'settings']).where('kind', '=', 'email').where('is_active', '=', 1).execute();
+    for (const r of rows) {
+      if (!parseJson<EmailChannelSettings>(r.settings, {} as EmailChannelSettings).imap) continue;
+      await this.jobs.enqueue('email.imap_poll', { channelId: r.id }, { dedupeKey: `imap:${r.id}` });
+    }
   }
 
   /** Check SMTP settings by connecting (no mail sent). */

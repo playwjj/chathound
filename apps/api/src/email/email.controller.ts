@@ -28,6 +28,14 @@ export class EmailController {
     return this.email.ingestRaw(channel, raw);
   }
 
+  /** Fetch IMAP mail now (otherwise every 2 minutes). */
+  @Post('channels/:id/poll-imap')
+  @HttpCode(200)
+  @RequirePermissions('stores.manage')
+  pollImap(@Param('id') id: string) {
+    return this.email.pollImap(id);
+  }
+
   @Post('channels/:id/test-smtp')
   @HttpCode(200)
   @RequirePermissions('stores.manage')

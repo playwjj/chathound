@@ -1,0 +1,52 @@
+import { Inject, Injectable } from '@nestjs/common';
+import { DATABASE, type Database } from '../db/database.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { Actor } from '../auth/actor.js';
+import { invalid } from '../common/errors.js';
+import { parseJson } from '../common/json.js';
+
+export type TwoFactorPolicy = 'off' | 'optional' | 'required';
+
+export interface SystemSettings {
+  /** off: nobody uses it; optional: each agent decides; required: everyone must set it up. */
+  twoFactor: TwoFactorPolicy;
+}
+
+const DEFAULTS: SystemSettings = { twoFactor: 'optional' };
+
+/** Deployment-wide settings (not per store). Cached briefly: read on every request. */
+@Injectable()
+export class SettingsService {
+  private cache: { at: number; value: SystemSettings } | null = null;
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly audit: AuditService,
+  ) {}
+
+  async get(): Promise<SystemSettings> {
+    if (this.cache && Date.now() - this.cache.at < 5000) return this.cache.value;
+    const rows = await this.db.selectFrom('app_settings').selectAll().execute();
+    const value = { ...DEFAULTS };
+    for (const r of rows) if (r.name in value) (value as unknown as Record<string, unknown>)[r.name] = parseJson(r.value, (DEFAULTS as unknown as Record<string, unknown>)[r.name]);
+    this.cache = { at: Date.now(), value };
+    return value;
+  }
+
+  async update(actor: Actor, patch: Partial<SystemSettings>) {
+    if (patch.twoFactor !== undefined && !['off', 'optional', 'required'].includes(patch.twoFactor)) throw invalid('twoFactor is off, optional or required');
+    if (patch.twoFactor === 'required') {
+      // Requiring it before having it would lock the administrator out of everything but the setup page.
+      const me = actor.kind === 'user' ? await this.db.selectFrom('users').select('totp_secret').where('id', '=', actor.id).executeTakeFirst() : null;
+      if (actor.kind === 'user' && !me?.totp_secret) throw invalid('Set up two-factor sign-in for yourself before requiring it for everyone');
+    }
+    const now = new Date();
+    for (const [name, v] of Object.entries(patch)) {
+      if (v === undefined) continue;
+      await this.db.insertInto('app_settings').values({ name, value: JSON.stringify(v), updated_at: now }).onDuplicateKeyUpdate({ value: JSON.stringify(v), updated_at: now }).execute();
+    }
+    this.cache = null;
+    await this.audit.record(actor, { action: 'settings.updated', entityType: 'settings', changes: patch });
+    return this.get();
+  }
+}

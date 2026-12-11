@@ -4,7 +4,9 @@ import { ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
 import { sql } from 'kysely';
 import { AccountsService } from './accounts/accounts.service.js';
-import { AuditController, AuthController, RolesController, TokensController, UsersController } from './accounts/accounts.controllers.js';
+import { AuditController, AuthController, RolesController, SystemSettingsController, TokensController, UsersController } from './accounts/accounts.controllers.js';
+import { TwoFactorService } from './auth/two-factor.service.js';
+import { SettingsService } from './settings/settings.service.js';
 import { SYSTEM_ACTOR } from './auth/actor.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
@@ -133,6 +135,7 @@ export class SystemController {
     RolesController,
     TokensController,
     AuditController,
+    SystemSettingsController,
     StoresController,
     ChannelsController,
     CustomersController,
@@ -145,6 +148,8 @@ export class SystemController {
   providers: [
     Bootstrap,
     AuthService,
+    TwoFactorService,
+    SettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },
     AccountsService,
     JobsService,

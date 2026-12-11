@@ -48,10 +48,22 @@
 ## 接入说明
 
 - **邮件**：在渠道页拿到 `POST /v1/inbound/email/<key>` 与入站密钥（只显示一次）。任何能把原始邮件 POST 出去的转发器都可用（Cloudflare Email Worker、Mailgun/SendGrid 路由、procmail 脚本）。请求体为原始报文，`Content-Type: message/rfc822`，或 JSON `{ "raw": "..." }`；`Authorization: Bearer <入站密钥>`。同一 Message-ID 重复投递是幂等的。
+- **IMAP（辅助）**：邮件渠道里可另外开启 IMAP 收信（主机、端口、账号、文件夹，密码加密存储）。每 2 分钟检查一次；首次只拉最近 3 天；邮件留在邮箱里不删除不标记；与转发同时开启时按 Message-ID 去重。进度按 UIDVALIDITY + 最大 UID 记录。
 - **Shopify**：自定义应用 Admin API token（read_orders / read_customers / read_products），API 密钥用于 webhook 验签；连接后点「注册 Webhook」。
 - **WooCommerce**：REST API 只读密钥；webhook 密钥由 ChatHound 生成。
 - **Widget**：渠道页的 `<script>` 片段贴到主题 `</body>` 前；可设允许的来源。
 - **模型**：任意 OpenAI 兼容 base URL（如 `https://api.openai.com/v1`、`http://ollama:11434/v1`）。
+
+## 登录安全
+
+- 双因素登录（TOTP，RFC 6238）：策略 关闭 / 可选 / 所有人必须（设置 → 客服）。管理员必须先给自己开启，才能设为「必须」，避免把自己锁在外面。验证码不可重复使用；错误验证码计入同一登录限流。
+- 丢手机：管理员在客服详情里「重置双因素」。唯一的管理员也丢了手机时，在服务器上执行：
+
+```
+docker compose exec api node dist/cli.js reset-two-factor <username>
+docker compose exec api node dist/cli.js reset-password <username>   # 打印一次性临时密码
+docker compose exec api node dist/cli.js unlock <username>           # 清除登录失败锁定
+```
 
 ## 出站 Webhook
 

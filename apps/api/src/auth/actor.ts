@@ -11,6 +11,8 @@ export interface Actor {
   permissions: string[];
   sessionId?: string;
   mustChangePassword?: boolean;
+  /** Two-factor sign-in is required and this user has not set it up yet. */
+  twoFactorSetupRequired?: boolean;
   ip: string | null;
 }
 

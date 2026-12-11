@@ -174,4 +174,27 @@ describe('teams', () => {
     const tok = await admin.post('/v1/tokens', { name: 'n', permissions: ['inbox.read'] });
     assert.equal((await new Client(base, tok.body.token).get('/v1/notifications')).status, 403);
   });
+
+  it('global search for the command palette', async () => {
+    const id = await mail('Zebra-striped scarf question');
+    await admin.post('/v1/kb/articles', { storeId, title: 'Zebra scarf care', body: 'Hand wash cold.' });
+    const r = await ana.get('/v1/search?q=Zebra');
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.conversations.data.some((c: any) => c.id === id));
+    assert.deepEqual(r.body.articles.data.map((a: any) => a.title), ['Zebra scarf care']);
+    assert.ok(Array.isArray(r.body.customers.data));
+    assert.equal((await ana.get('/v1/search')).status, 422);
+  });
+
+  it('onboarding checklist reflects setup', async () => {
+    const r = await admin.get(`/v1/onboarding?storeId=${storeId}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const done = Object.fromEntries(r.body.steps.map((s: any) => [s.key, s.done]));
+    assert.equal(done.store, true);
+    assert.equal(done.channel, true);
+    assert.equal(done.agents, true);
+    assert.equal(done.conversation, true);
+    assert.equal(r.body.total, 8);
+    assert.equal((await ana.get(`/v1/onboarding?storeId=${storeId}`)).status, 403);
+  });
 });

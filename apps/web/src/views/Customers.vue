@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
-import { useRouter } from 'vue-router';
+import { useRoute, useRouter } from 'vue-router';
 import { Search } from '@element-plus/icons-vue';
 import { api, type Page } from '../api';
 import { session } from '../session';
@@ -8,6 +8,7 @@ import { t } from '../i18n';
 import { dateTime, money, timeAgo } from '../format';
 
 const router = useRouter();
+const route = useRoute();
 const q = ref('');
 const page = ref(1);
 const rows = ref<any[]>([]);
@@ -37,6 +38,16 @@ onMounted(load);
 async function openRow(row: any) {
   detail.value = await api.get(`/customers/${row.id}`);
 }
+// Deep link (?open=<id>), e.g. from the command palette.
+watch(
+  () => route.query.open,
+  (id) => {
+    if (typeof id !== 'string' || !id) return;
+    void openRow({ id });
+    void router.replace({ query: {} });
+  },
+  { immediate: true },
+);
 </script>
 
 <template>

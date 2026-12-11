@@ -24,7 +24,7 @@ const tabs = computed(() =>
   ].filter((x) => can(x.perm)),
 );
 const current = computed(() => tabs.value.find((x) => x.key === route.params.tab) ?? tabs.value[0]);
-const needsStore = computed(() => current.value && !['stores', 'agents', 'tokens', 'audit', 'macros', 'webhooks', 'health'].includes(current.value.key) && !session.storeId);
+const needsStore = computed(() => current.value && !['stores', 'agents', 'teams', 'tokens', 'audit', 'macros', 'webhooks', 'health'].includes(current.value.key) && !session.storeId);
 </script>
 
 <template>

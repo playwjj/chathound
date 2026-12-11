@@ -275,6 +275,17 @@ function connect() {
   });
 }
 
+// ?folder=mine (e.g. from the command palette) opens that folder.
+watch(
+  () => route.query.folder,
+  (f) => {
+    if (f === 'mine' || f === 'unassigned' || f === 'all') {
+      folder(f);
+      void router.replace({ query: {} });
+    }
+  },
+  { immediate: true },
+);
 onMounted(() => {
   void load();
   connect();

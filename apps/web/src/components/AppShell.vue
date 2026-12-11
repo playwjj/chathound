@@ -1,13 +1,17 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
-import { ChatDotRound, User, Reading, DataLine, Setting, Moon, Sunny } from '@element-plus/icons-vue';
+import { ChatDotRound, User, Reading, DataLine, Setting, Moon, Sunny, Search } from '@element-plus/icons-vue';
 import { session, can, logout, setStore } from '../session';
 import { t, setLocale, LOCALES, locale } from '../i18n';
 import { themeMode, setTheme } from '../theme';
 import { initials, hue } from '../format';
 import { api } from '../api';
 import NotificationBell from './NotificationBell.vue';
+import CommandPalette from './CommandPalette.vue';
+import GettingStarted from './GettingStarted.vue';
+const openPalette = () => window.dispatchEvent(new Event('chd:palette'));
+const paletteKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
 const router = useRouter();
 const route = useRoute();
@@ -66,6 +70,10 @@ function onCommand(cmd: string) {
         <span>{{ n.label }}</span>
       </router-link>
       <div class="grow" />
+      <GettingStarted v-if="can('stores.manage')" />
+      <button v-if="can('inbox.read')" class="rail-item" :title="`${t('Search')} (${paletteKey})`" :aria-label="t('Search')" @click="openPalette">
+        <el-icon :size="18"><Search /></el-icon>
+      </button>
       <NotificationBell v-if="can('inbox.read')" />
       <button class="rail-item" :title="t('Theme')" @click="setTheme(themeMode === 'dark' ? 'light' : 'dark')">
         <el-icon :size="18"><Moon v-if="themeMode !== 'dark'" /><Sunny v-else /></el-icon>
@@ -97,6 +105,7 @@ function onCommand(cmd: string) {
         </el-empty>
       </div>
     </main>
+    <CommandPalette v-if="can('inbox.read')" />
   </div>
 </template>
 

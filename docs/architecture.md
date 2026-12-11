@@ -182,6 +182,12 @@ scrape_configs:
 - 只通知能访问该店铺的在职客服；API 令牌不能读通知。已读 30 天、全部 90 天后由每日维护清理。
 - 接口：`GET /v1/notifications`、`GET /v1/notifications/unread-count`、`POST /v1/notifications/:id/read`、`POST /v1/notifications/read-all`（可带 `conversationId`）。邮件通知仍按个人资料里的开关发送。
 
+## 命令面板与快速上手（v1.7）
+
+- ⌘K / Ctrl K（或左侧搜索按钮）打开命令面板：输入 2 个字以上即搜会话（编号、主题、顾客、消息全文）、顾客、知识库文章，按权限与店铺范围过滤；也可执行跳转、设为离开/在线、切换主题等命令；方向键选择、回车打开。接口 `GET /v1/search?q=`。
+- 顾客页、知识库页支持 `?open=<id>` 直接打开；收件箱支持 `?folder=mine|unassigned|all`。
+- 管理员（`stores.manage`）左侧显示「快速上手」清单（创建店铺、添加渠道、连接店铺、配置 AI、知识库文章、邀请成员、快捷回复或规则、第一个会话），状态由 `GET /v1/onboarding?storeId=` 实时计算，全部完成或手动隐藏后消失。
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

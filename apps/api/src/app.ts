@@ -52,6 +52,22 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   app.set('trust proxy', cfg.trustProxy);
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  // Widget API: called from store pages on other origins (allowed origins are checked per channel).
+  app.use('/v1/widget', (req: express.Request, res: express.Response, next: express.NextFunction) => {
+    const origin = req.headers.origin;
+    if (origin) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Headers', 'content-type, x-visitor-token');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Max-Age', '600');
+    }
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+    next();
+  });
   const captureRaw = (req: express.Request, _res: express.Response, buf: Buffer) => {
     (req as ReqWithRaw).rawBody = buf;
   };

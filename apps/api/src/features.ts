@@ -1,7 +1,29 @@
+import { AiController } from './ai/ai.controller.js';
+import { AiSettingsService } from './ai/ai-settings.service.js';
+import { AiService } from './ai/ai.service.js';
+import { AiRunsService } from './ai/runs.service.js';
+import { AutomationController } from './automation/automation.controller.js';
+import { AutomationService } from './automation/automation.service.js';
+import { PipelineService } from './automation/pipeline.service.js';
+import { CommerceController } from './commerce/commerce.controller.js';
+import { CommerceService } from './commerce/commerce.service.js';
 import { EmailController } from './email/email.controller.js';
 import { EmailService } from './email/email.service.js';
+import { KnowledgeController } from './knowledge/knowledge.controller.js';
+import { KnowledgeService } from './knowledge/knowledge.service.js';
+import { WidgetController } from './widget/widget.controller.js';
+import { WidgetService } from './widget/widget.service.js';
 
-/** Feature modules (email, commerce, AI, knowledge, widget, automation) register here. */
 export const FEATURE_MODULES: any[] = [];
-export const FEATURE_CONTROLLERS: any[] = [EmailController];
-export const FEATURE_PROVIDERS: any[] = [EmailService];
+export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController];
+export const FEATURE_PROVIDERS: any[] = [
+  EmailService,
+  CommerceService,
+  AiSettingsService,
+  AiRunsService,
+  AiService,
+  KnowledgeService,
+  AutomationService,
+  PipelineService,
+  WidgetService,
+];

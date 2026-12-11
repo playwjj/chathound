@@ -1,0 +1,358 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { DATABASE, type Database } from '../db/database.js';
+import type { KbArticlesTable } from '../db/schema.js';
+import { AuditService } from '../audit/audit.service.js';
+import type { Actor } from '../auth/actor.js';
+import { invalid, notFound } from '../common/errors.js';
+import { newId } from '../common/ids.js';
+import type { Page } from '../common/pagination.js';
+import { JobsService } from '../jobs/jobs.js';
+import { AiSettingsService } from '../ai/ai-settings.service.js';
+import { AiRunsService } from '../ai/runs.service.js';
+import { cost, embed } from '../ai/provider.js';
+import { CommerceService } from '../commerce/commerce.service.js';
+import type { NormalizedProduct } from '../commerce/connectors.js';
+
+export type KbSource = 'manual' | 'product' | 'reply';
+
+export function articleView(a: KbArticlesTable) {
+  return {
+    id: a.id,
+    storeId: a.store_id,
+    source: a.source as KbSource,
+    title: a.title,
+    body: a.body,
+    isActive: a.is_active === 1,
+    version: a.version,
+    externalRef: a.external_ref,
+    indexedAt: a.indexed_at,
+    createdAt: a.created_at,
+    updatedAt: a.updated_at,
+  };
+}
+
+export interface KbHit {
+  /** Stable source id the model cites: kb:<chunk id>. */
+  sourceId: string;
+  articleId: string;
+  title: string;
+  source: KbSource;
+  content: string;
+  score: number;
+}
+
+/** Split into ~800 character chunks on paragraph boundaries, title kept as context. */
+export function chunkText(title: string, body: string, size = 800): string[] {
+  const paras = body.split(/\n\s*\n/).map((p) => p.trim()).filter(Boolean);
+  const chunks: string[] = [];
+  let cur = '';
+  for (const p of paras) {
+    if (cur && cur.length + p.length + 2 > size) {
+      chunks.push(cur);
+      cur = '';
+    }
+    if (p.length > size) {
+      for (let i = 0; i < p.length; i += size) chunks.push(p.slice(i, i + size));
+      continue;
+    }
+    cur = cur ? `${cur}\n\n${p}` : p;
+  }
+  if (cur) chunks.push(cur);
+  if (!chunks.length) chunks.push('');
+  return chunks.map((c) => `${title}\n\n${c}`.trim());
+}
+
+/** Word tokens for Latin text, character bigrams for CJK (no spaces between words). */
+export function tokens(text: string): string[] {
+  const out: string[] = [];
+  const lower = text.toLowerCase();
+  for (const w of lower.match(/[a-z0-9]+/g) ?? []) if (w.length > 1 && !STOP.has(w)) out.push(w);
+  for (const run of lower.match(/[぀-ヿ㐀-鿿가-힯]+/g) ?? []) {
+    if (run.length === 1) out.push(run);
+    for (let i = 0; i < run.length - 1; i++) out.push(run.slice(i, i + 2));
+  }
+  return out;
+}
+
+const STOP = new Set(['the', 'and', 'for', 'you', 'your', 'are', 'can', 'what', 'how', 'is', 'do', 'does', 'my', 'me', 'to', 'of', 'in', 'on', 'it', 'a', 'an', 'or', 'be', 'with', 'this', 'that', 'we', 'our', 'i', 'have', 'has', 'when', 'will']);
+
+function cosine(a: number[], b: number[]): number {
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length && i < b.length; i++) {
+    dot += a[i]! * b[i]!;
+    na += a[i]! * a[i]!;
+    nb += b[i]! * b[i]!;
+  }
+  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+}
+
+/**
+ * Knowledge base: policies/FAQ written by the merchant, the product catalog
+ * synced from the store, and good agent replies saved for reuse. Retrieval
+ * uses embeddings (BYOK) when configured, else keyword scoring.
+ */
+@Injectable()
+export class KnowledgeService {
+  private readonly logger = new Logger('Knowledge');
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly audit: AuditService,
+    private readonly jobs: JobsService,
+    private readonly ai: AiSettingsService,
+    private readonly runs: AiRunsService,
+    commerce: CommerceService,
+  ) {
+    jobs.register({ type: 'kb.index', maxAttempts: 3, run: (ctx) => this.index(ctx.job.payload.articleId) });
+    jobs.register({ type: 'kb.reindex_store', maxAttempts: 2, run: (ctx) => this.reindexStore(ctx.job.payload.storeId) });
+    commerce.productSink = (storeId, connectionId, products, done, seen) => this.syncProducts(storeId, connectionId, products, done, seen);
+  }
+
+  async row(id: string) {
+    const a = await this.db.selectFrom('kb_articles').selectAll().where('id', '=', id).executeTakeFirst();
+    if (!a) throw notFound('Article');
+    return a;
+  }
+
+  async list(q: { page: number; pageSize: number; storeId?: string; source?: string; q?: string }): Promise<Page<unknown>> {
+    let query = this.db.selectFrom('kb_articles');
+    if (q.storeId) query = query.where('store_id', '=', q.storeId);
+    if (q.source) query = query.where('source', '=', q.source);
+    if (q.q) {
+      const like = `%${q.q.replace(/[%_\\]/g, '\\$&')}%`;
+      query = query.where((eb) => eb.or([eb('title', 'like', like), eb('body', 'like', like)]));
+    }
+    const [rows, count] = await Promise.all([
+      query.selectAll().orderBy('updated_at', 'desc').limit(q.pageSize).offset((q.page - 1) * q.pageSize).execute(),
+      query.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow(),
+    ]);
+    return { data: rows.map(articleView), page: q.page, pageSize: q.pageSize, total: Number(count.n) };
+  }
+
+  async get(id: string) {
+    return articleView(await this.row(id));
+  }
+
+  async create(actor: Actor, dto: { storeId: string; title: string; body: string; source?: KbSource; isActive?: boolean; externalRef?: string | null }) {
+    const store = await this.db.selectFrom('stores').select('id').where('id', '=', dto.storeId).executeTakeFirst();
+    if (!store) throw notFound('Store');
+    if (!dto.title.trim() || !dto.body.trim()) throw invalid('Title and text are required');
+    const id = newId();
+    const now = new Date();
+    await this.db
+      .insertInto('kb_articles')
+      .values({
+        id,
+        store_id: dto.storeId,
+        source: dto.source ?? 'manual',
+        title: dto.title.trim().slice(0, 500),
+        body: dto.body,
+        is_active: dto.isActive === false ? 0 : 1,
+        version: 1,
+        external_ref: dto.externalRef ?? null,
+        indexed_at: null,
+        created_by: actor.userId,
+        created_at: now,
+        updated_at: now,
+      })
+      .execute();
+    await this.writeChunks(id);
+    await this.jobs.enqueue('kb.index', { articleId: id }, { dedupeKey: `kb.index:${id}` });
+    await this.audit.record(actor, { action: 'kb.created', entityType: 'kb_article', entityId: id, changes: { title: dto.title, source: dto.source ?? 'manual' } });
+    return this.get(id);
+  }
+
+  async update(actor: Actor, id: string, dto: { title?: string; body?: string; isActive?: boolean }) {
+    const a = await this.row(id);
+    const contentChanged = (dto.title !== undefined && dto.title !== a.title) || (dto.body !== undefined && dto.body !== a.body);
+    await this.db
+      .updateTable('kb_articles')
+      .set({
+        ...(dto.title !== undefined && { title: dto.title.slice(0, 500) }),
+        ...(dto.body !== undefined && { body: dto.body }),
+        ...(dto.isActive !== undefined && { is_active: dto.isActive ? 1 : 0 }),
+        ...(contentChanged && { version: a.version + 1, indexed_at: null }),
+        updated_at: new Date(),
+      })
+      .where('id', '=', id)
+      .execute();
+    if (contentChanged) {
+      await this.writeChunks(id);
+      await this.jobs.enqueue('kb.index', { articleId: id }, { dedupeKey: `kb.index:${id}` });
+    }
+    await this.audit.record(actor, { action: 'kb.updated', entityType: 'kb_article', entityId: id, changes: { ...dto, body: dto.body !== undefined ? '(changed)' : undefined, version: contentChanged ? a.version + 1 : a.version } });
+    return this.get(id);
+  }
+
+  async remove(actor: Actor, id: string) {
+    await this.row(id);
+    await this.db.deleteFrom('kb_articles').where('id', '=', id).execute();
+    await this.audit.record(actor, { action: 'kb.deleted', entityType: 'kb_article', entityId: id });
+  }
+
+  /** Save an agent reply (and the question it answered) as a knowledge entry. */
+  async saveReply(actor: Actor, messageId: string, title?: string) {
+    const m = await this.db
+      .selectFrom('messages')
+      .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+      .select(['messages.id', 'messages.body_text', 'messages.direction', 'messages.kind', 'messages.created_at', 'conversations.id as cid', 'conversations.store_id', 'conversations.subject'])
+      .where('messages.id', '=', messageId)
+      .executeTakeFirst();
+    if (!m || m.kind !== 'message' || m.direction !== 'out') throw invalid('Only replies sent to customers can be saved');
+    const question = await this.db
+      .selectFrom('messages')
+      .select('body_text')
+      .where('conversation_id', '=', m.cid)
+      .where('direction', '=', 'in')
+      .where('created_at', '<=', m.created_at)
+      .orderBy('created_at', 'desc')
+      .executeTakeFirst();
+    const body = question ? `Question: ${question.body_text.slice(0, 2000)}\n\nAnswer: ${m.body_text}` : m.body_text;
+    return this.create(actor, { storeId: m.store_id, title: title || m.subject || 'Saved reply', body, source: 'reply', externalRef: m.id });
+  }
+
+  private async writeChunks(articleId: string) {
+    const a = await this.row(articleId);
+    const pieces = chunkText(a.title, a.body);
+    await this.db.transaction().execute(async (trx) => {
+      await trx.deleteFrom('kb_chunks').where('article_id', '=', articleId).execute();
+      await trx
+        .insertInto('kb_chunks')
+        .values(pieces.map((content, seq) => ({ id: newId(), article_id: articleId, store_id: a.store_id, seq, content, embedding: null, embedding_model: null })))
+        .execute();
+    });
+  }
+
+  /** Job: embed an article's chunks (no-op without an embedding model: keyword search still works). */
+  async index(articleId: string) {
+    const a = await this.db.selectFrom('kb_articles').selectAll().where('id', '=', articleId).executeTakeFirst();
+    if (!a) return { skipped: 'deleted' };
+    const cfg = await this.ai.config(a.store_id);
+    if (!cfg.embedding) {
+      await this.db.updateTable('kb_articles').set({ indexed_at: new Date() }).where('id', '=', articleId).execute();
+      return { mode: 'keyword' };
+    }
+    const chunks = await this.db.selectFrom('kb_chunks').select(['id', 'content']).where('article_id', '=', articleId).orderBy('seq').execute();
+    const started = Date.now();
+    let tokensUsed = 0;
+    for (let i = 0; i < chunks.length; i += 32) {
+      const batch = chunks.slice(i, i + 32);
+      const { vectors, tokens: t } = await embed(cfg.embedding, batch.map((c) => c.content));
+      tokensUsed += t;
+      for (let j = 0; j < batch.length; j++) {
+        await this.db.updateTable('kb_chunks').set({ embedding: JSON.stringify(vectors[j]), embedding_model: cfg.embedding.model }).where('id', '=', batch[j]!.id).execute();
+      }
+    }
+    await this.db.updateTable('kb_articles').set({ indexed_at: new Date() }).where('id', '=', articleId).execute();
+    await this.runs.record({
+      storeId: a.store_id,
+      purpose: 'embed',
+      model: cfg.embedding.model,
+      inputSummary: `Index "${a.title}" (${chunks.length} chunks)`,
+      promptTokens: tokensUsed,
+      completionTokens: 0,
+      cost: cost(cfg.embedding, tokensUsed, 0),
+      latencyMs: Date.now() - started,
+      disposition: 'embedded',
+    });
+    return { mode: 'embedding', chunks: chunks.length };
+  }
+
+  async reindexStore(storeId: string) {
+    const ids = await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', storeId).execute();
+    for (const { id } of ids) await this.jobs.enqueue('kb.index', { articleId: id }, { dedupeKey: `kb.index:${id}` });
+    return { articles: ids.length };
+  }
+
+  /** Retrieval mode for the console ("semantic" vs "keyword, reduced quality"). */
+  async mode(storeId: string): Promise<'embedding' | 'keyword'> {
+    return (await this.ai.config(storeId)).embedding ? 'embedding' : 'keyword';
+  }
+
+  /**
+   * Top chunks for a query from active articles. Embeddings when the store
+   * has an embedding model and the chunks are indexed with it; otherwise
+   * keyword overlap scoring (works for CJK via bigrams).
+   */
+  async search(storeId: string, query: string, opts: { limit?: number; source?: KbSource } = {}): Promise<{ hits: KbHit[]; mode: 'embedding' | 'keyword'; tokens: number; model: string | null }> {
+    const limit = opts.limit ?? 5;
+    let q = this.db
+      .selectFrom('kb_chunks')
+      .innerJoin('kb_articles', 'kb_articles.id', 'kb_chunks.article_id')
+      .select(['kb_chunks.id', 'kb_chunks.article_id', 'kb_chunks.content', 'kb_chunks.embedding', 'kb_chunks.embedding_model', 'kb_articles.title', 'kb_articles.source'])
+      .where('kb_chunks.store_id', '=', storeId)
+      .where('kb_articles.is_active', '=', 1);
+    if (opts.source) q = q.where('kb_articles.source', '=', opts.source);
+    const chunks = await q.execute();
+    if (!chunks.length || !query.trim()) return { hits: [], mode: 'keyword', tokens: 0, model: null };
+    const cfg = await this.ai.config(storeId);
+    const toHit = (c: (typeof chunks)[number], score: number): KbHit => ({
+      sourceId: `kb:${c.id}`,
+      articleId: c.article_id,
+      title: c.title,
+      source: c.source as KbSource,
+      content: c.content,
+      score: Math.round(score * 1000) / 1000,
+    });
+    if (cfg.embedding && chunks.some((c) => c.embedding && c.embedding_model === cfg.embedding!.model)) {
+      try {
+        const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)]);
+        const qv = vectors[0]!;
+        const scored = chunks
+          .filter((c) => c.embedding && c.embedding_model === cfg.embedding!.model)
+          .map((c) => ({ c, s: cosine(qv, JSON.parse(c.embedding!) as number[]) }))
+          .filter((x) => x.s > 0.2)
+          .sort((a, b) => b.s - a.s)
+          .slice(0, limit);
+        return { hits: scored.map((x) => toHit(x.c, x.s)), mode: 'embedding', tokens: t, model: cfg.embedding.model };
+      } catch (e) {
+        this.logger.warn(`Embedding search failed, using keywords: ${e instanceof Error ? e.message : e}`);
+      }
+    }
+    // Keyword scoring: IDF-weighted overlap.
+    const qt = [...new Set(tokens(query))];
+    if (!qt.length) return { hits: [], mode: 'keyword', tokens: 0, model: null };
+    const docs = chunks.map((c) => ({ c, t: new Set(tokens(c.content)) }));
+    const df = new Map(qt.map((t) => [t, docs.filter((d) => d.t.has(t)).length]));
+    const n = docs.length;
+    const scored = docs
+      .map(({ c, t }) => {
+        let s = 0;
+        for (const term of qt) if (t.has(term)) s += Math.log(1 + n / (df.get(term) || 1));
+        return { c, s: s / Math.max(1, Math.sqrt(t.size)) };
+      })
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s)
+      .slice(0, limit);
+    return { hits: scored.map((x) => toHit(x.c, x.s)), mode: 'keyword', tokens: 0, model: null };
+  }
+
+  /** Product catalog from a store connection → knowledge entries (source = product). */
+  async syncProducts(storeId: string, connectionId: string, products: NormalizedProduct[], done: boolean, seen: Set<string>) {
+    const system: Actor = { kind: 'system', id: 'system', name: 'product sync', userId: null, permissions: ['*'], ip: null };
+    for (const p of products) {
+      const ref = `${connectionId}:${p.externalId}`.slice(0, 191);
+      const lines = [
+        p.description,
+        p.vendor ? `Brand: ${p.vendor}` : '',
+        p.type ? `Type: ${p.type}` : '',
+        p.url ? `Link: ${p.url}` : '',
+        p.variants.length
+          ? `Variants:\n${p.variants.map((v) => `- ${v.title}${v.sku ? ` (SKU ${v.sku})` : ''}${v.price ? `: ${v.price}` : ''}${v.inventory !== null ? `, ${v.inventory > 0 ? `${v.inventory} in stock` : 'out of stock'}` : ''}`).join('\n')}`
+          : '',
+      ].filter(Boolean);
+      const body = lines.join('\n\n');
+      const existing = await this.db.selectFrom('kb_articles').selectAll().where('store_id', '=', storeId).where('source', '=', 'product').where('external_ref', '=', ref).executeTakeFirst();
+      if (!existing) await this.create(system, { storeId, title: p.title, body, source: 'product', externalRef: ref });
+      else if (existing.title !== p.title || existing.body !== body) await this.update(system, existing.id, { title: p.title, body });
+    }
+    if (done) {
+      // Products no longer in the store are switched off, not deleted (AiRun may cite them).
+      const rows = await this.db.selectFrom('kb_articles').select(['id', 'external_ref']).where('store_id', '=', storeId).where('source', '=', 'product').where('external_ref', 'like', `${connectionId}:%`).where('is_active', '=', 1).execute();
+      const gone = rows.filter((r) => !seen.has(r.external_ref!.slice(connectionId.length + 1))).map((r) => r.id);
+      if (gone.length) await this.db.updateTable('kb_articles').set({ is_active: 0, updated_at: new Date() }).where('id', 'in', gone).execute();
+    }
+  }
+}

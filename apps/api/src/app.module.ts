@@ -26,6 +26,7 @@ import { EventsController } from './events/events.controller.js';
 import { JobsService } from './jobs/jobs.js';
 import { ChannelsController, StoresController } from './stores/stores.controller.js';
 import { StoresService } from './stores/stores.service.js';
+import { PipelineService } from './automation/pipeline.service.js';
 import { FEATURE_MODULES, FEATURE_PROVIDERS, FEATURE_CONTROLLERS } from './features.js';
 
 /** On start: migrations, preset roles, first super admin, worker. */
@@ -38,6 +39,7 @@ export class Bootstrap implements OnApplicationBootstrap {
     @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     private readonly accounts: AccountsService,
     private readonly jobs: JobsService,
+    private readonly pipeline: PipelineService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -47,7 +49,10 @@ export class Bootstrap implements OnApplicationBootstrap {
     if (warn) this.logger.warn(`${warn}. Stored model keys and store credentials are encrypted with it; set a random value (openssl rand -base64 48).`);
     await this.accounts.ensurePresets();
     await this.ensureAdmin();
-    if (this.cfg.workerEnabled) this.jobs.start();
+    if (this.cfg.workerEnabled) {
+      this.jobs.start();
+      this.pipeline.startScheduler();
+    }
   }
 
   private async ensureAdmin() {

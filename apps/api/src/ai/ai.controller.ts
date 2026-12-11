@@ -1,0 +1,152 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import { IsArray, IsBoolean, IsDate, IsIn, IsNumber, IsOptional, IsString, MaxLength, ValidateNested } from 'class-validator';
+import { CurrentActor, type Actor } from '../auth/actor.js';
+import { RequirePermissions } from '../auth/decorators.js';
+import { PageQuery } from '../common/pagination.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { PipelineService } from '../automation/pipeline.service.js';
+import { AiSettingsService } from './ai-settings.service.js';
+import { AiService } from './ai.service.js';
+import { AiRunsService } from './runs.service.js';
+
+class EndpointDto {
+  @ApiProperty({ example: 'https://api.openai.com/v1' }) @IsString() @MaxLength(500) baseUrl: string;
+  @ApiPropertyOptional({ description: 'Omit to keep the stored key; empty string removes it' }) @IsOptional() @IsString() @MaxLength(500) apiKey?: string;
+  @ApiProperty() @IsString() @MaxLength(128) model: string;
+  @ApiPropertyOptional({ description: 'USD per 1M input tokens' }) @IsOptional() @IsNumber() inputPrice?: number;
+  @ApiPropertyOptional({ description: 'USD per 1M output tokens' }) @IsOptional() @IsNumber() outputPrice?: number;
+}
+
+class AiSettingsDto {
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() enabled?: boolean;
+  @ApiPropertyOptional({ type: EndpointDto, nullable: true }) @IsOptional() @ValidateNested() @Type(() => EndpointDto) main?: EndpointDto | null;
+  @ApiPropertyOptional({ type: EndpointDto, nullable: true }) @IsOptional() @ValidateNested() @Type(() => EndpointDto) fast?: EndpointDto | null;
+  @ApiPropertyOptional({ type: EndpointDto, nullable: true }) @IsOptional() @ValidateNested() @Type(() => EndpointDto) embedding?: EndpointDto | null;
+  @ApiPropertyOptional({ description: 'Tier A auto-replies' }) @IsOptional() @IsBoolean() autoReply?: boolean;
+  @ApiPropertyOptional({ type: [String], description: 'Tier A intents switched off' }) @IsOptional() @IsArray() @IsString({ each: true }) disabledIntents?: string[];
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() drafts?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() shareOrderData?: boolean;
+  @ApiPropertyOptional() @IsOptional() @IsNumber() minConfidence?: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(4000) styleGuide?: string;
+}
+
+class TestDto {
+  @ApiProperty({ enum: ['main', 'fast', 'embedding'] }) @IsIn(['main', 'fast', 'embedding']) which: 'main' | 'fast' | 'embedding';
+}
+class DraftDto {
+  @ApiPropertyOptional({ description: 'e.g. "shorter", "offer an exchange"' }) @IsOptional() @IsString() @MaxLength(1000) instruction?: string;
+}
+class SendDraftDto {
+  @ApiPropertyOptional({ description: 'Edited text; omit to send as is' }) @IsOptional() @IsString() @MaxLength(100_000) text?: string;
+}
+class TranslateDto {
+  @ApiProperty() @IsString() @MaxLength(20_000) text: string;
+  @ApiProperty({ example: 'zh-CN' }) @IsString() @MaxLength(32) target: string;
+}
+class RunsQuery extends PageQuery {
+  @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() conversationId?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() purpose?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() disposition?: string;
+}
+class UsageQuery {
+  @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() from?: Date;
+  @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() to?: Date;
+}
+
+@ApiTags('ai')
+@Controller()
+export class AiController {
+  constructor(
+    private readonly settings: AiSettingsService,
+    private readonly ai: AiService,
+    private readonly runs: AiRunsService,
+    private readonly pipeline: PipelineService,
+    private readonly conversations: ConversationsService,
+  ) {}
+
+  @Get('stores/:id/ai-settings')
+  @RequirePermissions('ai.manage')
+  getSettings(@Param('id') id: string) {
+    return this.settings.view(id);
+  }
+
+  @Patch('stores/:id/ai-settings')
+  @RequirePermissions('ai.manage')
+  updateSettings(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: AiSettingsDto) {
+    return this.settings.update(actor, id, dto);
+  }
+
+  /** Sends a minimal request to verify base URL, key and model. */
+  @Post('stores/:id/ai-settings/test')
+  @HttpCode(200)
+  @RequirePermissions('ai.manage')
+  test(@Param('id') id: string, @Body() dto: TestDto) {
+    return this.ai.testEndpoint(id, dto.which);
+  }
+
+  /** Ask for a fresh AI draft now (synchronous). */
+  @Post('conversations/:id/ai-draft')
+  @RequirePermissions('inbox.reply')
+  draft(@Param('id') id: string, @Body() dto: DraftDto) {
+    return this.pipeline.draftOnDemand(id, dto.instruction);
+  }
+
+  @Post('conversations/:id/drafts/:draftId/send')
+  @RequirePermissions('inbox.reply')
+  sendDraft(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('draftId') draftId: string, @Body() dto: SendDraftDto) {
+    return this.pipeline.sendDraft(actor, id, draftId, dto.text);
+  }
+
+  @Post('conversations/:id/drafts/:draftId/discard')
+  @HttpCode(204)
+  @RequirePermissions('inbox.reply')
+  async discardDraft(@Param('id') id: string, @Param('draftId') draftId: string) {
+    await this.pipeline.discardDraft(id, draftId);
+  }
+
+  @Post('conversations/:id/translate')
+  @HttpCode(200)
+  @RequirePermissions('inbox.read')
+  async translate(@Param('id') id: string, @Body() dto: TranslateDto) {
+    const conv = await this.conversations.row(id);
+    return this.ai.translate(conv.store_id, dto.text, dto.target, id);
+  }
+
+  @Post('conversations/:id/summarize')
+  @HttpCode(200)
+  @RequirePermissions('inbox.read')
+  summarize(@Param('id') id: string) {
+    return this.ai.summarize(id);
+  }
+
+  @Get('conversations/:id/ai-cost')
+  @RequirePermissions('inbox.read')
+  cost(@Param('id') id: string) {
+    return this.runs.conversationCost(id);
+  }
+
+  @Get('ai-runs')
+  @RequirePermissions('reports.read')
+  listRuns(@Query() q: RunsQuery) {
+    return this.runs.list(q);
+  }
+
+  /** One AI run: context, tool calls, output, tokens, cost. Agents can open the run behind a message. */
+  @Get('ai-runs/:id')
+  @RequirePermissions('inbox.read')
+  run(@Param('id') id: string) {
+    return this.runs.get(id);
+  }
+
+  @Get('reports/ai-usage')
+  @RequirePermissions('reports.read')
+  usage(@Query() q: UsageQuery) {
+    const to = q.to ?? new Date();
+    const from = q.from ?? new Date(to.getTime() - 30 * 86400_000);
+    return this.runs.usage({ storeId: q.storeId, from, to });
+  }
+}

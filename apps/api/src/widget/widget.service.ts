@@ -1,0 +1,157 @@
+import { HttpStatus, Inject, Injectable } from '@nestjs/common';
+import { DATABASE, type Database } from '../db/database.js';
+import type { ChannelsTable } from '../db/schema.js';
+import { ApiError, invalid, notFound } from '../common/errors.js';
+import { randomToken, sha256 } from '../common/ids.js';
+import { parseJson } from '../common/json.js';
+import { RateLimiter } from '../common/rate-limiter.js';
+import { ConversationsService } from '../conversations/conversations.service.js';
+import { CustomersService } from '../customers/customers.service.js';
+import { DEFAULT_WIDGET_SETTINGS, type WidgetChannelSettings } from '../stores/stores.service.js';
+import { isOpen, type BusinessHours } from '../stores/business-hours.js';
+
+export interface Visitor {
+  channel: ChannelsTable;
+  settings: WidgetChannelSettings;
+  customerId: string;
+}
+
+/**
+ * Public widget API. A visitor is identified by a random token kept in the
+ * browser (stored hashed); it is the visitor's only credential. Anonymous
+ * visitors are separate customers and never see order data.
+ */
+@Injectable()
+export class WidgetService {
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly customers: CustomersService,
+    private readonly conversations: ConversationsService,
+    private readonly limiter: RateLimiter,
+  ) {}
+
+  async channel(publicKey: string, origin: string | undefined) {
+    const channel = await this.db.selectFrom('channels').selectAll().where('public_key', '=', publicKey).where('kind', '=', 'widget').executeTakeFirst();
+    if (!channel || channel.is_active !== 1) throw notFound('Widget');
+    const settings = { ...DEFAULT_WIDGET_SETTINGS, ...parseJson<Partial<WidgetChannelSettings>>(channel.settings, {}) };
+    if (settings.allowedOrigins.length && (!origin || !settings.allowedOrigins.includes(origin.replace(/\/+$/, '')))) {
+      throw new ApiError(HttpStatus.FORBIDDEN, 'origin_not_allowed', 'This website may not use this chat widget');
+    }
+    return { channel, settings };
+  }
+
+  async config(publicKey: string, origin: string | undefined) {
+    const { channel, settings } = await this.channel(publicKey, origin);
+    const store = await this.db.selectFrom('stores').select(['name', 'timezone', 'business_hours']).where('id', '=', channel.store_id).executeTakeFirstOrThrow();
+    return {
+      storeName: store.name,
+      color: settings.color,
+      position: settings.position,
+      greeting: settings.greeting,
+      requireEmail: settings.requireEmail,
+      offlineMode: settings.offlineMode,
+      online: isOpen(parseJson<BusinessHours | null>(store.business_hours, null), store.timezone),
+    };
+  }
+
+  /** New visitor token (or confirm an existing one). */
+  async session(publicKey: string, origin: string | undefined, ip: string | null, token?: string) {
+    const { channel } = await this.channel(publicKey, origin);
+    if (token) {
+      const v = await this.visitorByToken(channel, token);
+      if (v) return { visitorToken: token };
+    }
+    await this.limiter.enforce(`widget-session:${ip}`, 30, 3600_000, 'chat sessions');
+    const fresh = `wv_${randomToken(24)}`;
+    await this.customers.findOrCreateVisitor(channel.store_id, sha256(fresh));
+    return { visitorToken: fresh };
+  }
+
+  private async visitorByToken(channel: ChannelsTable, token: string) {
+    if (!token?.startsWith('wv_')) return null;
+    return this.db
+      .selectFrom('customer_identities')
+      .select('customer_id')
+      .where('store_id', '=', channel.store_id)
+      .where('kind', '=', 'widget')
+      .where('value', '=', sha256(token))
+      .executeTakeFirst();
+  }
+
+  async visitor(publicKey: string, origin: string | undefined, token: string | undefined): Promise<Visitor> {
+    const { channel, settings } = await this.channel(publicKey, origin);
+    const ident = token ? await this.visitorByToken(channel, token) : null;
+    if (!ident) throw new ApiError(HttpStatus.UNAUTHORIZED, 'unauthorized', 'Unknown visitor; start a new session');
+    return { channel, settings, customerId: ident.customer_id };
+  }
+
+  /** The visitor's current conversation on this channel (latest that is not resolved). */
+  private async currentConversation(v: Visitor) {
+    return this.db
+      .selectFrom('conversations')
+      .select(['id', 'status'])
+      .where('customer_id', '=', v.customerId)
+      .where('channel_id', '=', v.channel.id)
+      .where('status', '!=', 'resolved')
+      .orderBy('last_message_at', 'desc')
+      .executeTakeFirst();
+  }
+
+  async messages(v: Visitor) {
+    const conv = await this.currentConversation(v);
+    if (!conv) return { conversationId: null, messages: [] };
+    await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conv.id).execute();
+    const msgs = await this.conversations.messages(conv.id, { publicOnly: true });
+    return { conversationId: conv.id, status: conv.status, messages: msgs.map((m) => this.publicMessage(m)) };
+  }
+
+  publicMessage(m: { id: string; direction: string; senderType: string; senderName: string | null; text: string; createdAt: Date; attachments: Array<{ filename: string }> }) {
+    return {
+      id: m.id,
+      from: m.direction === 'in' ? 'visitor' : m.senderType === 'ai_auto' ? 'bot' : 'agent',
+      // Agent first names only; never internal details.
+      name: m.direction === 'in' ? null : m.senderType === 'ai_auto' ? 'AI assistant' : m.senderType === 'system' ? null : (m.senderName ?? '').split(/\s+/)[0] || null,
+      text: m.text,
+      attachments: m.attachments.map((a) => a.filename),
+      createdAt: m.createdAt,
+    };
+  }
+
+  async send(v: Visitor, ip: string | null, dto: { text: string; name?: string; email?: string }) {
+    const text = dto.text.trim();
+    if (!text) throw invalid('Message is empty');
+    await this.limiter.enforce(`widget-msg:${v.customerId}`, 20, 60_000, 'messages');
+    await this.limiter.enforce(`widget-msg-ip:${ip}`, 60, 60_000, 'messages');
+    if (dto.name || dto.email) await this.customers.recordClaim(v.customerId, { name: dto.name, email: dto.email });
+    if (v.settings.requireEmail && !(await this.customers.contactEmail(v.customerId))) {
+      throw new ApiError(HttpStatus.UNPROCESSABLE_ENTITY, 'email_required', 'Please leave your email address first');
+    }
+    const conv = await this.currentConversation(v);
+    if (!conv) await this.limiter.enforce(`widget-conv-ip:${ip}`, 10, 3600_000, 'new conversations');
+    const customer = await this.customers.row(v.customerId);
+    const res = await this.conversations.ingestInbound({
+      storeId: v.channel.store_id,
+      channelId: v.channel.id,
+      customerId: v.customerId,
+      conversationId: conv?.id ?? null,
+      subject: conv ? null : text.slice(0, 120),
+      text: text.slice(0, 5000),
+      senderName: customer.name,
+    });
+    return { conversationId: res.conversationId, messageId: res.messageId };
+  }
+
+  async identify(v: Visitor, dto: { name?: string; email?: string }) {
+    await this.customers.recordClaim(v.customerId, dto);
+    return { ok: true };
+  }
+
+  async touch(conversationId: string) {
+    await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conversationId).execute();
+  }
+
+  async visitorConversationIds(v: Visitor): Promise<string[]> {
+    const rows = await this.db.selectFrom('conversations').select('id').where('customer_id', '=', v.customerId).where('channel_id', '=', v.channel.id).execute();
+    return rows.map((r) => r.id);
+  }
+}

@@ -10,6 +10,8 @@ export interface AppConfig {
   cookieSecure: boolean;
   /** Attachments and other stored files. */
   filesDir: string;
+  /** Attachments in S3-compatible object storage (S3_BUCKET set); null = local disk under FILES_DIR. */
+  s3: import('./common/s3.js').S3Config | null;
   /** Max attachment size in bytes. */
   maxAttachmentBytes: number;
   workerEnabled: boolean;
@@ -91,6 +93,16 @@ export function loadConfig(): AppConfig {
     sessionTtlHours: Number(env('SESSION_TTL_HOURS', '12')),
     cookieSecure: env('COOKIE_SECURE', 'false') === 'true',
     filesDir: env('FILES_DIR', './data/files'),
+    s3: process.env.S3_BUCKET
+      ? {
+          bucket: env('S3_BUCKET'),
+          region: env('S3_REGION', 'us-east-1'),
+          endpoint: env('S3_ENDPOINT', `https://s3.${env('S3_REGION', 'us-east-1')}.amazonaws.com`).replace(/\/+$/, ''),
+          accessKeyId: env('S3_ACCESS_KEY_ID'),
+          secretAccessKey: env('S3_SECRET_ACCESS_KEY'),
+          forcePathStyle: env('S3_FORCE_PATH_STYLE', 'false') === 'true',
+        }
+      : null,
     maxAttachmentBytes: Number(env('MAX_ATTACHMENT_MB', '15')) * 1024 * 1024,
     workerEnabled: env('WORKER_ENABLED', 'true') !== 'false',
     workerConcurrency: Math.max(1, Number(env('WORKER_CONCURRENCY', '4'))),

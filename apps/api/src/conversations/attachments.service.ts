@@ -21,7 +21,7 @@ export class AttachmentsService {
     // Inbound email may carry anything; it is stored but served as a download only.
     if (!opts.trusted && !attachmentTypeAllowed(file.contentType)) throw invalid(`File type ${file.contentType} is not allowed`);
     const id = newId();
-    const key = await this.files.save(`attachments/${storeId}`, file.filename, file.content);
+    const key = await this.files.save(`attachments/${storeId}`, file.filename, file.content, file.contentType);
     await this.db
       .insertInto('attachments')
       .values({

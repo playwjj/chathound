@@ -1,5 +1,4 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
-import { unlink } from 'node:fs/promises';
 import { DATABASE, type Database } from '../db/database.js';
 import { FileStore } from '../common/files.js';
 
@@ -44,7 +43,7 @@ export class MaintenanceService {
       .limit(500)
       .execute();
     for (const a of orphans) {
-      await unlink(this.files.path(a.file_key)).catch(() => {});
+      await this.files.remove(a.file_key).catch(() => {});
       await this.db.deleteFrom('attachments').where('id', '=', a.id).execute();
     }
     const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length };

@@ -112,7 +112,7 @@ export class ViewsService {
   }
 
   async create(actor: Actor, dto: { name: string; filters: Record<string, unknown>; shared?: boolean }) {
-    if (!actor.userId) throw new ApiError(403, 'forbidden', 'Views belong to agents, not API tokens');
+    if (actor.kind !== 'user' || !actor.userId) throw new ApiError(403, 'forbidden', 'Views belong to agents, not API tokens');
     if (dto.shared && !can(actor, 'users.manage')) throw new ApiError(403, 'forbidden', 'Only administrators share views');
     const name = dto.name.trim();
     if (!name) throw invalid('Name the view');

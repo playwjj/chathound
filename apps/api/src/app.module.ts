@@ -15,6 +15,8 @@ import { TeamsService } from './teams/teams.service.js';
 import { TeamsController } from './teams/teams.controller.js';
 import { ViewsService } from './conversations/views.service.js';
 import { ViewsController } from './conversations/views.controller.js';
+import { InboxNotificationsService } from './notifications/inbox-notifications.service.js';
+import { NotificationsController } from './notifications/notifications.controller.js';
 import { Public, RequirePermissions } from './auth/decorators.js';
 import { validatePasswordStrength } from './auth/password.js';
 import { ApiError, notFound } from './common/errors.js';
@@ -151,6 +153,7 @@ export class SystemController {
     EventsController,
     TeamsController,
     ViewsController,
+    NotificationsController,
     ...FEATURE_CONTROLLERS,
   ],
   providers: [
@@ -159,6 +162,7 @@ export class SystemController {
     AccessService,
     TeamsService,
     ViewsService,
+    InboxNotificationsService,
     TwoFactorService,
     SettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },

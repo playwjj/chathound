@@ -265,6 +265,14 @@ function connect() {
     }
   };
   for (const type of ['conversation.created', 'conversation.updated', 'message.created', 'message.updated', 'ai.draft_ready', 'note.mentioned']) es.addEventListener(type, onEvent);
+  // The bell refreshes when one of my notifications arrives.
+  es.addEventListener('notification.created', (ev) => {
+    try {
+      if (JSON.parse((ev as MessageEvent).data).data?.userId === session.me?.id) window.dispatchEvent(new Event('chd:notify'));
+    } catch {
+      /* ignore */
+    }
+  });
 }
 
 onMounted(() => {

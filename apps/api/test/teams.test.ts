@@ -132,4 +132,46 @@ describe('teams', () => {
     assert.equal(renamed.body.name, 'Urgent');
     assert.equal((await ana.req('DELETE', `/v1/views/${mine.body.id}`)).status, 204);
   });
+
+  it('notification center: assignment, folded customer replies, mentions, read state', async () => {
+    const inbound = (subject: string, text: string, messageId: string, inReplyTo?: string) =>
+      new Client(base).req('POST', `/v1/inbound/email/${email.publicKey}`, rawEmail({ from: 'nora@example.com', to: 'help@t.test', subject, text, messageId, inReplyTo }), {
+        'content-type': 'message/rfc822',
+        authorization: `Bearer ${email.inboundSecret}`,
+      });
+    const settle = async () => {
+      await drain(app);
+      await new Promise((r) => setTimeout(r, 150));
+    };
+    const r = await inbound('Parcel', 'Where is my parcel?', '<nora1@x>');
+    await settle();
+    const id = r.body.conversationId;
+    await ana.post('/v1/notifications/read-all', {});
+    await admin.patch(`/v1/conversations/${id}`, { assigneeId: anaId });
+    await settle();
+    let n = (await ana.get('/v1/notifications')).body;
+    assert.equal(n.unread, 1);
+    assert.deepEqual([n.data[0].kind, n.data[0].actorName, n.data[0].conversationId], ['assign', 'Admin', id]);
+    assert.match(n.data[0].text, /nora@example.com · Parcel/);
+
+    await inbound('Re: Parcel', 'Any news?', '<nora2@x>', '<nora1@x>');
+    await settle();
+    await inbound('Re: Parcel', 'Hello??', '<nora3@x>', '<nora2@x>');
+    await settle();
+    n = (await ana.get('/v1/notifications?unread=true')).body;
+    const replies = n.data.filter((x: any) => x.kind === 'reply');
+    assert.equal(replies.length, 1, 'customer replies fold into one unread notification');
+    assert.match(replies[0].text, /Hello\?\?/);
+
+    await admin.post(`/v1/conversations/${id}/notes`, { text: '@ANA can you check?', mentions: [anaId] });
+    await settle();
+    assert.equal((await ana.get('/v1/notifications/unread-count')).body.unread, 3);
+    assert.equal((await bob.get('/v1/notifications')).body.data.some((x: any) => x.conversationId === id), false);
+    assert.equal((await bob.post(`/v1/notifications/${replies[0].id}/read`)).status, 404, "others' notifications are not found");
+
+    assert.equal((await ana.post(`/v1/notifications/${replies[0].id}/read`)).body.unread, 2);
+    assert.equal((await ana.post('/v1/notifications/read-all', { conversationId: id })).body.unread, 0);
+    const tok = await admin.post('/v1/tokens', { name: 'n', permissions: ['inbox.read'] });
+    assert.equal((await new Client(base, tok.body.token).get('/v1/notifications')).status, 403);
+  });
 });

@@ -117,6 +117,16 @@ onMounted(async () => {
   macros.value = await api.get('/macros', { storeId: session.storeId });
 });
 watch(() => props.live, () => load(true));
+// Opening a conversation reads its notifications.
+watch(
+  () => props.id,
+  async (id) => {
+    if (!id) return;
+    const r = await api.post<{ unread: number }>('/notifications/read-all', { conversationId: id }).catch(() => null);
+    if (r) window.dispatchEvent(new Event('chd:notify'));
+  },
+  { immediate: true },
+);
 
 async function patch(body: Record<string, unknown>) {
   try {

@@ -1,3 +1,4 @@
+import { InboxNotificationsService } from '../notifications/inbox-notifications.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import { FileStore } from '../common/files.js';
@@ -19,6 +20,7 @@ export class MaintenanceService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly files: FileStore,
+    private readonly notifications: InboxNotificationsService,
   ) {}
 
   async run(now = new Date()) {
@@ -46,7 +48,7 @@ export class MaintenanceService {
       await this.files.remove(a.file_key).catch(() => {});
       await this.db.deleteFrom('attachments').where('id', '=', a.id).execute();
     }
-    const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length };
+    const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length, notifications: await this.notifications.cleanup(now) };
     if (Object.values(result).some((v) => v > 0)) this.logger.log(`Cleaned up ${JSON.stringify(result)}`);
     return result;
   }

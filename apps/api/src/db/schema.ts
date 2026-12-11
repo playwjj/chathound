@@ -58,6 +58,18 @@ export interface UserRolesTable {
   role_id: string;
 }
 
+export interface NotificationsTable {
+  id: string;
+  user_id: string;
+  kind: string;
+  conversation_id: string;
+  message_id: string | null;
+  actor_name: Generated<string>;
+  text: Generated<string>;
+  read_at: Ts | null;
+  created_at: Ts;
+}
+
 export interface SavedViewsTable {
   id: string;
   owner_id: string;
@@ -459,6 +471,7 @@ export interface DB {
   user_stores: UserStoresTable;
   teams: TeamsTable;
   saved_views: SavedViewsTable;
+  notifications: NotificationsTable;
   team_members: TeamMembersTable;
   sessions: SessionsTable;
   login_challenges: LoginChallengesTable;

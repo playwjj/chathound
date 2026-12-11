@@ -7,6 +7,7 @@ import { t, setLocale, LOCALES, locale } from '../i18n';
 import { themeMode, setTheme } from '../theme';
 import { initials, hue } from '../format';
 import { api } from '../api';
+import NotificationBell from './NotificationBell.vue';
 
 const router = useRouter();
 const route = useRoute();
@@ -65,6 +66,7 @@ function onCommand(cmd: string) {
         <span>{{ n.label }}</span>
       </router-link>
       <div class="grow" />
+      <NotificationBell v-if="can('inbox.read')" />
       <button class="rail-item" :title="t('Theme')" @click="setTheme(themeMode === 'dark' ? 'light' : 'dark')">
         <el-icon :size="18"><Moon v-if="themeMode !== 'dark'" /><Sunny v-else /></el-icon>
       </button>

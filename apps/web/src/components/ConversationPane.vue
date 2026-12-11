@@ -306,7 +306,10 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
               <div v-if="translations[m.id]" class="translation"><pre class="wrap">{{ translations[m.id] }}</pre></div>
               <iframe v-if="m.html && showHtml[m.id]" class="html" sandbox="" :srcdoc="sandboxDoc(m.html)" />
               <div v-if="m.attachments.length" class="atts">
-                <a v-for="a in m.attachments" :key="a.id" :href="a.url" target="_blank" rel="noopener"><el-icon><Document /></el-icon> {{ a.filename }}</a>
+                <a v-for="a in m.attachments" :key="a.id" :href="a.url" target="_blank" rel="noopener">
+                  <img v-if="/^image\/(png|jpeg|gif|webp)$/.test(a.contentType)" :src="a.url" :alt="a.filename" class="thumb" loading="lazy" />
+                  <template v-else><el-icon><Document /></el-icon> {{ a.filename }}</template>
+                </a>
               </div>
               <div class="meta small">
                 <span :title="dateTime(m.createdAt)">{{ timeAgo(m.createdAt) }}</span>
@@ -410,6 +413,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
 .html { width: 100%; min-height: 240px; border: 1px solid var(--ch-border); border-radius: 6px; margin-top: 6px; background: #fff; }
 .atts { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
 .msg.out .atts a { color: #fff; }
+.thumb { display: block; max-width: 220px; max-height: 220px; border-radius: 8px; margin-top: 4px; }
 .draft { align-self: flex-end; width: min(640px, 85%); background: var(--ch-ai); border: 1px dashed var(--ch-ai-border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; }
 .draft.sent { opacity: 0.6; }
 .actions { flex-wrap: wrap; }

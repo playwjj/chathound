@@ -78,6 +78,12 @@ export class ConversationsController {
     return this.conversations.list(actor, q);
   }
 
+  @Get('tags')
+  @RequirePermissions('inbox.read')
+  tags(@Query() q: CountsQuery) {
+    return this.conversations.topTags(q.storeId);
+  }
+
   @Get('counts')
   @RequirePermissions('inbox.read')
   counts(@CurrentActor() actor: Actor, @Query() q: CountsQuery) {

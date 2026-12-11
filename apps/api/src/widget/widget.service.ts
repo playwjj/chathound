@@ -10,6 +10,11 @@ import { CustomersService } from '../customers/customers.service.js';
 import { DEFAULT_WIDGET_SETTINGS, type WidgetChannelSettings } from '../stores/stores.service.js';
 import { isOpen, type BusinessHours } from '../stores/business-hours.js';
 import { CsatService } from '../csat/csat.service.js';
+import { AttachmentsService } from '../conversations/attachments.service.js';
+
+/** What visitors may upload: photos (damaged item, wrong size label) and PDFs (receipts). */
+export const VISITOR_FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic|heif)|application\/pdf)$/;
+export const VISITOR_FILE_MAX = 10 * 1024 * 1024;
 
 export interface Visitor {
   channel: ChannelRow;
@@ -30,6 +35,7 @@ export class WidgetService {
     private readonly conversations: ConversationsService,
     private readonly limiter: RateLimiter,
     private readonly csat: CsatService,
+    private readonly attachments: AttachmentsService,
   ) {}
 
   async channel(publicKey: string, origin: string | undefined) {
@@ -119,21 +125,44 @@ export class WidgetService {
     return { conversationId: conv.id, status: conv.status, messages: msgs.map((m) => this.publicMessage(m)), rating: await this.csat.widgetState(conv.id) };
   }
 
-  publicMessage(m: { id: string; direction: string; senderType: string; senderName: string | null; text: string; createdAt: Date; attachments: Array<{ filename: string }> }) {
+  publicMessage(m: { id: string; direction: string; senderType: string; senderName: string | null; text: string; createdAt: Date; attachments: Array<{ id: string; filename: string; contentType: string }> }) {
     return {
       id: m.id,
       from: m.direction === 'in' ? 'visitor' : m.senderType === 'ai_auto' ? 'bot' : 'agent',
       // Agent first names only; never internal details.
       name: m.direction === 'in' ? null : m.senderType === 'ai_auto' ? 'AI assistant' : m.senderType === 'system' ? null : (m.senderName ?? '').split(/\s+/)[0] || null,
       text: m.text,
-      attachments: m.attachments.map((a) => a.filename),
+      attachments: m.attachments.map((a) => ({ id: a.id, filename: a.filename, contentType: a.contentType })),
       createdAt: m.createdAt,
     };
   }
 
-  async send(v: Visitor, ip: string | null, dto: { text: string; name?: string; email?: string }) {
+  async upload(v: Visitor, ip: string | null, file: { filename: string; contentType: string; content: Buffer }) {
+    await this.limiter.enforce(`widget-upload:${v.customerId}`, 20, 3600_000, 'uploads');
+    await this.limiter.enforce(`widget-upload-ip:${ip}`, 40, 3600_000, 'uploads');
+    const a = await this.attachments.create(v.channel.store_id, file, { uploadedBy: `visitor:${v.customerId}`, maxBytes: VISITOR_FILE_MAX, types: VISITOR_FILE_TYPES });
+    return { id: a.id, filename: a.filename, contentType: a.contentType };
+  }
+
+  /** A file of a customer-visible message in the visitor's own conversations. */
+  async attachmentForVisitor(v: Visitor, id: string) {
+    const a = await this.db
+      .selectFrom('attachments')
+      .innerJoin('messages', 'messages.id', 'attachments.message_id')
+      .innerJoin('conversations', 'conversations.id', 'messages.conversation_id')
+      .select(['attachments.filename', 'attachments.content_type', 'attachments.file_key'])
+      .where('attachments.id', '=', id)
+      .where('messages.kind', '=', 'message')
+      .where('conversations.customer_id', '=', v.customerId)
+      .where('conversations.channel_id', '=', v.channel.id)
+      .executeTakeFirst();
+    if (!a) throw notFound('Attachment');
+    return { filename: a.filename, contentType: a.content_type, content: await this.attachments.read(a.file_key) };
+  }
+
+  async send(v: Visitor, ip: string | null, dto: { text: string; name?: string; email?: string; attachmentIds?: string[] }) {
     const text = dto.text.trim();
-    if (!text) throw invalid('Message is empty');
+    if (!text && !dto.attachmentIds?.length) throw invalid('Message is empty');
     await this.limiter.enforce(`widget-msg:${v.customerId}`, 20, 60_000, 'messages');
     await this.limiter.enforce(`widget-msg-ip:${ip}`, 60, 60_000, 'messages');
     if (dto.name || dto.email) await this.customers.recordClaim(v.customerId, { name: dto.name, email: dto.email });
@@ -148,9 +177,11 @@ export class WidgetService {
       channelId: v.channel.id,
       customerId: v.customerId,
       conversationId: conv?.id ?? null,
-      subject: conv ? null : text.slice(0, 120),
+      subject: conv ? null : (text || 'Attachment').slice(0, 120),
       text: text.slice(0, 5000),
       senderName: customer.name,
+      attachmentIds: dto.attachmentIds,
+      attachmentOwner: `visitor:${v.customerId}`,
     });
     return { conversationId: res.conversationId, messageId: res.messageId };
   }

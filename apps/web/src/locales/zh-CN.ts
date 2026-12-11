@@ -405,6 +405,8 @@ const zhCN: Record<string, string> = {
   'Write draft': '生成草稿',
   'Write drafts for agents': '为客服生成草稿',
   Yes: '是',
+  'Export CSV': '导出 CSV',
+  'Search messages, emails, order or #number': '搜索消息、邮箱、订单号或 #编号',
   'Email notifications': '邮件提醒',
   'Add your email above to receive notifications.': '在上方填写邮箱后即可接收提醒。',
   'When someone @mentions me in a note': '有人在备注中 @ 我时',

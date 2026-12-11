@@ -62,6 +62,8 @@ export interface InboundMessage {
   senderName?: string | null;
   email?: { messageId: string | null; inReplyTo: string | null; references: string | null };
   attachmentIds?: string[];
+  /** When set, attachments must have been uploaded by this owner (widget visitors). */
+  attachmentOwner?: string;
   language?: string | null;
 }
 
@@ -137,6 +139,16 @@ export class ConversationsService {
           eb('customers.name', 'like', like),
           eb('conversations.id', 'in', ftIds),
           ...(num !== null ? [eb('conversations.number', '=', num)] : []),
+          // An order number (#1001, 1001, SO-1001) finds that customer's conversations.
+          eb(
+            'conversations.customer_id',
+            'in',
+            this.db
+              .selectFrom('order_snapshots')
+              .select('customer_id')
+              .where('customer_id', 'is not', null)
+              .where('order_number', 'in', [term, term.startsWith('#') ? term.slice(1) : `#${term}`]),
+          ),
         ]),
       );
     }
@@ -209,6 +221,20 @@ export class ConversationsService {
       pageSize: q.pageSize,
       total: Number(count.n),
     };
+  }
+
+  /** Most used tags on open/pending conversations (inbox quick filters). */
+  async topTags(storeId?: string) {
+    let q = this.db
+      .selectFrom('conversation_tags')
+      .innerJoin('conversations', 'conversations.id', 'conversation_tags.conversation_id')
+      .select(['conversation_tags.tag', (eb) => eb.fn.countAll<number>().as('n')])
+      .where('conversations.status', 'in', ['open', 'pending'])
+      .groupBy('conversation_tags.tag')
+      .orderBy('n', 'desc')
+      .limit(15);
+    if (storeId) q = q.where('conversations.store_id', '=', storeId);
+    return (await q.execute()).map((r) => ({ tag: r.tag, count: Number(r.n) }));
   }
 
   /** Counts for the inbox sidebar. */
@@ -323,6 +349,7 @@ export class ConversationsService {
       mentions?: string[];
       email?: { messageId: string | null; inReplyTo: string | null; references: string | null };
       attachmentIds?: string[];
+      attachmentOwner?: string;
     },
   ): Promise<MessagesTable> {
     const id = newId();
@@ -350,13 +377,14 @@ export class ConversationsService {
     await this.db.transaction().execute(async (trx) => {
       await trx.insertInto('messages').values(row).execute();
       if (m.attachmentIds?.length) {
-        const res = await trx
+        let q = trx
           .updateTable('attachments')
           .set({ message_id: id })
           .where('id', 'in', m.attachmentIds)
           .where('message_id', 'is', null)
-          .where('store_id', '=', conv.store_id)
-          .executeTakeFirst();
+          .where('store_id', '=', conv.store_id);
+        if (m.attachmentOwner) q = q.where('uploaded_by', '=', m.attachmentOwner);
+        const res = await q.executeTakeFirst();
         if (Number(res.numUpdatedRows) !== m.attachmentIds.length) throw invalid('Unknown or already used attachment');
       }
       if (m.kind === 'message') {
@@ -379,7 +407,7 @@ export class ConversationsService {
       conversationId: conv.id,
       messageId: id,
       public: m.kind === 'message',
-      data: { kind: m.kind, direction: m.direction, senderType: m.senderType },
+      data: { kind: m.kind, direction: m.direction, senderType: m.senderType, customerId: conv.customer_id, channelId: conv.channel_id },
     });
     return row;
   }
@@ -443,6 +471,7 @@ export class ConversationsService {
       html: input.html ?? null,
       email: input.email,
       attachmentIds: input.attachmentIds,
+      attachmentOwner: input.attachmentOwner,
     });
     this.events.emit({ type: created ? 'conversation.created' : 'conversation.updated', storeId: conv.store_id, conversationId: conv.id });
     await this.jobs.enqueue('conversation.inbound', { conversationId: conv.id, messageId: msg.id, created }, { priority: 5 });

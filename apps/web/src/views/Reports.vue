@@ -8,6 +8,10 @@ import AiRunDrawer from '../components/AiRunDrawer.vue';
 import TeamReport from './TeamReport.vue';
 
 const tab = ref<'team' | 'ai'>('team');
+function exportCsv() {
+  const q = new URLSearchParams({ from: new Date(Date.now() - days.value * 86400_000).toISOString(), ...(session.storeId && { storeId: session.storeId }) });
+  window.location.href = `/v1/reports/${tab.value === 'team' ? 'team.csv' : 'ai-runs.csv'}?${q}`;
+}
 
 const days = ref(30);
 const usage = ref<any>(null);
@@ -40,6 +44,7 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
         <el-radio-button value="ai">{{ t('AI usage & audit') }}</el-radio-button>
       </el-radio-group>
       <span class="grow" />
+      <el-button size="small" style="margin-right: 8px" @click="exportCsv">{{ t('Export CSV') }}</el-button>
       <el-radio-group v-model="days" size="small" @change="load">
         <el-radio-button :value="7">7 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="30">30 {{ t('days') }}</el-radio-button>

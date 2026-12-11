@@ -1,18 +1,21 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { invalid } from '../common/errors.js';
 import type { Request, Response } from 'express';
 import { clientIp } from '../auth/actor.js';
 import { Public } from '../auth/decorators.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { EventBus } from '../events/event-bus.js';
-import { WidgetService } from './widget.service.js';
+import { VISITOR_FILE_MAX, WidgetService } from './widget.service.js';
 
 class SessionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) visitorToken?: string;
 }
 class SendDto {
-  @ApiProperty() @IsString() @MinLength(1) @MaxLength(5000) text: string;
+  @ApiProperty() @IsString() @MaxLength(5000) text: string;
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) attachmentIds?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
 }
@@ -70,6 +73,34 @@ export class WidgetController {
     await this.widget.markSeen(await this.widget.visitor(key, origin, token));
   }
 
+  /** Upload a photo or PDF (multipart field "file"); send its id with the next message. */
+  @Post('attachments')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: VISITOR_FILE_MAX + 1 } }))
+  async upload(
+    @Param('key') key: string,
+    @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined,
+    @Req() req: Request,
+    @Headers('x-visitor-token') token?: string,
+    @Headers('origin') origin?: string,
+  ) {
+    const v = await this.widget.visitor(key, origin, token);
+    if (!file) throw invalid('No file uploaded (multipart field "file")');
+    return this.widget.upload(v, clientIp(req), { filename: file.originalname, contentType: file.mimetype, content: file.buffer });
+  }
+
+  /** Download a file of the visitor's own chat. Token in the query so <img> and links work. */
+  @Get('attachments/:id')
+  async download(@Param('key') key: string, @Param('id') id: string, @Query() q: StreamQuery, @Req() req: Request, @Res() res: Response) {
+    const v = await this.widget.visitor(key, req.headers.origin, q.token);
+    const f = await this.widget.attachmentForVisitor(v, id);
+    const image = /^image\/(png|jpeg|gif|webp)$/.test(f.contentType);
+    res.setHeader('Content-Type', image ? f.contentType : 'application/octet-stream');
+    res.setHeader('Content-Disposition', `${image ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.filename)}`);
+    res.setHeader('Content-Security-Policy', "default-src 'none'; img-src 'self' data:; sandbox");
+    res.setHeader('Cache-Control', 'private, max-age=3600');
+    res.send(f.content);
+  }
+
   /** Rate the latest (resolved) chat, when the store asks for ratings. */
   @Post('rate')
   @HttpCode(200)
@@ -103,6 +134,9 @@ export class WidgetController {
         res.write(`event: status\ndata: ${JSON.stringify({ status: (e.data as { to?: string })?.to ?? null })}\n\n`);
         return;
       }
+      // A message in a conversation this visitor just started (created right before its event arrives).
+      const d = e.data as { customerId?: string; channelId?: string } | undefined;
+      if (e.type === 'message.created' && d?.customerId === v.customerId && d.channelId === v.channel.id) own.add(e.conversationId);
       if (e.type !== 'message.created' || !e.public || !own.has(e.conversationId) || !e.messageId) return;
       void this.conversations
         .message(e.messageId)

@@ -13,8 +13,15 @@ export interface ChatMessage {
   from: 'visitor' | 'agent' | 'bot';
   name: string | null;
   text: string;
-  attachments: string[];
+  /** Older servers sent filenames only. */
+  attachments: Array<Attachment | string>;
   createdAt: string;
+}
+
+export interface Attachment {
+  id: string;
+  filename: string;
+  contentType: string;
 }
 
 export interface MessagesResponse {
@@ -72,6 +79,28 @@ export class Api {
   setToken(t: string | null): void {
     this.token = t;
     storage.set(this.tokenKey, t);
+  }
+
+  /** Link to a file of the visitor's chat (token in the query: works in <img> and <a>). */
+  fileUrl(id: string): string {
+    return `${this.base}/attachments/${encodeURIComponent(id)}?token=${encodeURIComponent(this.token ?? '')}`;
+  }
+
+  async upload(file: File): Promise<Attachment> {
+    const form = new FormData();
+    form.append('file', file, file.name);
+    const res = await fetch(this.base + '/attachments', { method: 'POST', headers: this.token ? { 'x-visitor-token': this.token } : {}, body: form, credentials: 'omit' });
+    let data: any = null;
+    try {
+      data = await res.json();
+    } catch {
+      /* empty */
+    }
+    if (!res.ok) {
+      const err = data && data.error;
+      throw new ApiError(res.status, (err && err.code) || 'http_' + res.status, (err && err.message) || res.statusText);
+    }
+    return data as Attachment;
   }
 
   async req<T>(method: 'GET' | 'POST', path: string, body?: unknown, auth = false): Promise<T> {

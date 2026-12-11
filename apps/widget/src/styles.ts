@@ -31,6 +31,12 @@ button{font:inherit;color:inherit}
 .bu a{color:inherit;text-decoration:underline}
 .at{display:block;font-size:12px;opacity:.85;margin-top:4px}
 .pe .bu{opacity:.6}
+.thumb{display:block;max-width:180px;max-height:180px;border-radius:10px;margin-top:6px}
+.fl{display:block;margin-top:4px;color:inherit;text-decoration:underline;overflow-wrap:anywhere}
+.chips{display:flex;flex-wrap:wrap;gap:4px;padding:0 10px}
+.chip{font-size:12px;background:var(--sf);border-radius:10px;padding:3px 8px;display:inline-flex;gap:6px;align-items:center;max-width:100%}
+.chip button{border:0;background:none;cursor:pointer;padding:0;font-size:14px;line-height:1}
+.ab{background:none;border:0;cursor:pointer;color:var(--mu);width:34px;height:34px;padding:7px;flex-shrink:0}
 .rate{align-self:stretch;margin:4px 0;padding:10px;border-radius:12px;background:var(--sf);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center}
 .rate .faces{display:flex;gap:6px}
 .rate .faces button{font-size:24px;line-height:1;background:none;border:2px solid transparent;border-radius:10px;padding:2px 4px;cursor:pointer;filter:grayscale(.5)}

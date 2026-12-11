@@ -184,6 +184,19 @@ export class AiRunsService {
     };
   }
 
+  /** Raw rows for CSV export (no prompt/output text). */
+  async exportRange(q: { storeId?: string; from: Date; to: Date }) {
+    let query = this.db
+      .selectFrom('ai_runs')
+      .select(['created_at', 'store_id', 'conversation_id', 'purpose', 'model', 'intent', 'tier', 'confidence', 'disposition', 'prompt_tokens', 'completion_tokens', 'cost', 'latency_ms', 'error'])
+      .where('created_at', '>=', q.from)
+      .where('created_at', '<', q.to)
+      .orderBy('created_at')
+      .limit(100_000);
+    if (q.storeId) query = query.where('store_id', '=', q.storeId);
+    return query.execute();
+  }
+
   /** Cost of one conversation (sidebar). */
   async conversationCost(conversationId: string) {
     const r = await this.db

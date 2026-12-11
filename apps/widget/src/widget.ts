@@ -1,4 +1,4 @@
-import { Api, ApiError, storage, type ChatMessage, type MessagesResponse, type WidgetConfig } from './api';
+import { Api, ApiError, storage, type Attachment, type ChatMessage, type MessagesResponse, type WidgetConfig } from './api';
 import { h, icon, linkify } from './dom';
 import { isZh, strings } from './i18n';
 import { css } from './styles';
@@ -7,6 +7,8 @@ const SVG_CHAT =
   '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.6c0 2.6 1.4 5 3.7 6.5L5 21.5l4.1-2.2c.9.2 1.9.3 2.9.3 5.5 0 10-3.9 10-8.6S17.5 3 12 3z"/></svg>';
 const SVG_CLOSE =
   '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const SVG_CLIP =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.4 11.1l-9.2 9.2a6 6 0 01-8.5-8.5l9.2-9.2a4 4 0 015.7 5.7l-9.2 9.2a2 2 0 01-2.8-2.8l8.5-8.5"/></svg>';
 const SVG_SEND = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.4-7.5a1 1 0 000-1.8L3.4 3.6a.9.9 0 00-1.3 1l1.6 6.4 9.3 1-9.3 1-1.6 6.4a.9.9 0 001.3 1z"/></svg>';
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -146,9 +148,17 @@ export class Widget {
     };
     const sendBtn = h('button', { class: 'btn sd', type: 'button', 'aria-label': t.send }, icon(SVG_SEND));
     sendBtn.onclick = () => this.submit();
-    const composer = h('div', { class: 'c' }, this.input, sendBtn);
+    const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/heic,application/pdf', hidden: '' }) as HTMLInputElement;
+    fileIn.onchange = () => {
+      for (const f of Array.from(fileIn.files ?? [])) void this.stage(f);
+      fileIn.value = '';
+    };
+    const clipBtn = h('button', { class: 'ab', type: 'button', 'aria-label': t.attach, title: t.attach }, icon(SVG_CLIP));
+    clipBtn.onclick = () => fileIn.click();
+    this.chips = h('div', { class: 'chips' });
+    const composer = h('div', { class: 'c' }, clipBtn, fileIn, this.input, sendBtn);
 
-    this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, form, composer);
+    this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, form, this.chips, composer);
     this.panel.hidden = true;
     this.panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -165,7 +175,38 @@ export class Widget {
     if (this.api.token) this.session().then(() => this.goLive(), () => {});
   }
 
-  private bubble(from: ChatMessage['from'], name: string | null, text: string, attachments: string[] = [], createdAt?: string): HTMLElement {
+  private chips!: HTMLElement;
+  /** Uploaded, waiting to go out with the next message. */
+  private staged: Array<{ id: string | null; filename: string; chip: HTMLElement }> = [];
+
+  private async stage(file: File): Promise<void> {
+    if (file.size > 10 * 1024 * 1024) {
+      this.chips.append(h('span', { class: 'chip' }, this.t.fileTooBig));
+      return;
+    }
+    const label = h('span', null, `${this.t.uploading} ${file.name}`);
+    const chip = h('span', { class: 'chip' }, label);
+    const entry: { id: string | null; filename: string; chip: HTMLElement } = { id: null, filename: file.name, chip };
+    const rm = h('button', { type: 'button', 'aria-label': this.t.remove }, '×');
+    rm.onclick = () => {
+      chip.remove();
+      this.staged = this.staged.filter((x) => x !== entry);
+    };
+    chip.append(rm);
+    this.chips.append(chip);
+    this.staged.push(entry);
+    try {
+      await this.session();
+      const a = await this.authed(() => this.api.upload(file));
+      entry.id = a.id;
+      label.textContent = a.filename;
+    } catch (e) {
+      label.textContent = `${file.name}: ${e instanceof ApiError && e.message ? e.message : this.t.uploadFailed}`;
+      this.staged = this.staged.filter((x) => x !== entry);
+    }
+  }
+
+  private bubble(from: ChatMessage['from'], name: string | null, text: string, attachments: Array<Attachment | string> = [], createdAt?: string): HTMLElement {
     const wrap = h('div', { class: 'm' + (from === 'visitor' ? ' v' : '') });
     if (from !== 'visitor' && (name || createdAt)) {
       // Bot messages are always marked as AI.
@@ -173,9 +214,18 @@ export class Widget {
       wrap.append(h('div', { class: 'who' }, label));
     }
     const bu = h('div', { class: 'bu' });
-    bu.append(linkify(text));
-    // Attachments are filenames only (no public URL), so show them as plain text.
-    for (const a of attachments) bu.append(h('span', { class: 'at' }, `${this.t.attachment}: ${a}`));
+    if (text) bu.append(linkify(text));
+    for (const a of attachments) {
+      if (typeof a === 'string') {
+        bu.append(h('span', { class: 'at' }, `${this.t.attachment}: ${a}`));
+        continue;
+      }
+      const url = this.api.fileUrl(a.id);
+      const link = h('a', { href: url, target: '_blank', rel: 'noopener noreferrer', class: 'fl' });
+      if (/^image\/(png|jpeg|gif|webp)$/.test(a.contentType)) link.append(h('img', { class: 'thumb', src: url, alt: a.filename, loading: 'lazy' }));
+      else link.append(`📎 ${a.filename}`);
+      bu.append(link);
+    }
     if (createdAt) {
       const d = new Date(createdAt);
       if (!isNaN(d.getTime())) bu.title = d.toLocaleString();
@@ -491,7 +541,9 @@ export class Widget {
 
   private submit(): void {
     const text = this.input.value.trim();
-    if (!text) return;
+    if (this.staged.some((s) => !s.id)) return; // still uploading
+    const files = this.staged.filter((s) => s.id).map((s) => ({ id: s.id!, filename: s.filename }));
+    if (!text && !files.length) return;
     if (this.needEmail()) {
       this.blockedSend = true;
       this.showForm(true, this.t.emailFirst);
@@ -500,7 +552,9 @@ export class Widget {
     }
     this.input.value = '';
     this.autosize();
-    void this.send(text);
+    this.staged = [];
+    this.chips.replaceChildren();
+    void this.send(text, files);
   }
 
   private settle(p: Pending): void {
@@ -508,8 +562,8 @@ export class Widget {
     p.meta.remove();
   }
 
-  private async send(text: string): Promise<void> {
-    const el = this.bubble('visitor', null, text);
+  private async send(text: string, files: Array<{ id: string; filename: string }> = []): Promise<void> {
+    const el = this.bubble('visitor', null, text, files.map((f) => f.filename));
     const meta = h('div', { class: 'mt' }, this.t.sending);
     el.classList.add('pe');
     el.append(meta);
@@ -521,7 +575,7 @@ export class Widget {
       await this.session();
       this.goLive();
       const { name, email } = this.identity;
-      const r = await this.authed(() => this.api.req<{ messageId: string }>('POST', '/messages', { text, name, email }, true));
+      const r = await this.authed(() => this.api.req<{ messageId: string }>('POST', '/messages', { text, name, email, ...(files.length && { attachmentIds: files.map((f) => f.id) }) }, true));
       const i = this.pending.indexOf(p);
       if (i < 0) return; // already matched via stream
       this.pending.splice(i, 1);
@@ -546,7 +600,7 @@ export class Widget {
       const retry = h('button', { class: 'lk', type: 'button' }, this.t.retry);
       retry.onclick = () => {
         el.remove();
-        void this.send(text);
+        void this.send(text, files);
       };
       meta.className = 'mt e';
       meta.replaceChildren(msg + ' ', retry);

@@ -7,6 +7,7 @@ import * as m0004 from './migrations/0004_sla.js';
 import * as m0005 from './migrations/0005_imports.js';
 import * as m0006 from './migrations/0006_availability.js';
 import * as m0007 from './migrations/0007_notify_prefs.js';
+import * as m0008 from './migrations/0008_attachment_owner.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -17,6 +18,7 @@ const migrations: Record<string, Migration> = {
   '0005_imports': m0005,
   '0006_availability': m0006,
   '0007_notify_prefs': m0007,
+  '0008_attachment_owner': m0008,
 };
 
 class StaticProvider implements MigrationProvider {

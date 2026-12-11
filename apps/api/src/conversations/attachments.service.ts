@@ -14,7 +14,9 @@ export class AttachmentsService {
   ) {}
 
   /** Store a file; it is linked to a message when the message is sent. */
-  async create(storeId: string, file: { filename: string; contentType: string; content: Buffer }, opts: { trusted?: boolean } = {}) {
+  async create(storeId: string, file: { filename: string; contentType: string; content: Buffer }, opts: { trusted?: boolean; uploadedBy?: string; maxBytes?: number; types?: RegExp } = {}) {
+    if (opts.maxBytes && file.content.length > opts.maxBytes) throw invalid(`File is larger than ${Math.round(opts.maxBytes / 1048576)} MB`);
+    if (opts.types && !opts.types.test(file.contentType.toLowerCase().split(';')[0]!.trim())) throw invalid(`File type ${file.contentType} is not allowed here`);
     if (file.content.length > this.cfg.maxAttachmentBytes) throw invalid(`Attachment is larger than ${Math.round(this.cfg.maxAttachmentBytes / 1048576)} MB`);
     // Inbound email may carry anything; it is stored but served as a download only.
     if (!opts.trusted && !attachmentTypeAllowed(file.contentType)) throw invalid(`File type ${file.contentType} is not allowed`);
@@ -30,6 +32,7 @@ export class AttachmentsService {
         content_type: file.contentType.slice(0, 128) || 'application/octet-stream',
         size: file.content.length,
         file_key: key,
+        uploaded_by: opts.uploadedBy ?? null,
         created_at: new Date(),
       })
       .execute();

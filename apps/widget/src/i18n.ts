@@ -22,6 +22,11 @@ const en = {
   rateAsk: 'How did we do?',
   rateComment: 'Anything to add? (optional)',
   rateThanks: 'Thanks for your feedback!',
+  attach: 'Attach a photo or PDF',
+  uploading: 'Uploading…',
+  remove: 'Remove',
+  uploadFailed: "Couldn't upload the file.",
+  fileTooBig: 'Files can be up to 10 MB.',
 };
 
 export type Strings = typeof en;
@@ -50,6 +55,11 @@ const zh: Strings = {
   rateAsk: '这次服务您满意吗？',
   rateComment: '还有什么想说的？（可选）',
   rateThanks: '感谢您的反馈！',
+  attach: '添加图片或 PDF',
+  uploading: '上传中…',
+  remove: '移除',
+  uploadFailed: '文件上传失败。',
+  fileTooBig: '文件不能超过 10 MB。',
 };
 
 export const isZh = (): boolean => /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');

@@ -262,6 +262,7 @@ export interface AttachmentsTable {
   content_type: string;
   size: number;
   file_key: string;
+  uploaded_by: Generated<string | null>;
   created_at: Ts;
 }
 

@@ -37,6 +37,7 @@ const list = ref<ConvItem[]>([]);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
+const topTags = ref<Array<{ tag: string; count: number }>>([]);
 const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number; mentions: number } | null>(null);
 
 async function load(reset = true) {
@@ -61,6 +62,7 @@ async function load(reset = true) {
     loading.value = false;
   }
   counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
+  topTags.value = await api.get('/conversations/tags', { storeId: session.storeId });
 }
 
 // ---- multi-select and bulk actions
@@ -235,15 +237,18 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       <button v-for="s in ['open', 'pending', 'snoozed', 'resolved', 'all']" :key="s" :class="{ on: filter.status === s }" @click="filter.status = s">
         {{ t(`status.${s}`) }} <span class="count">{{ s !== 'all' ? (counts?.byStatus[s] ?? '') : '' }}</span>
       </button>
-      <template v-if="filter.tag">
-        <div class="folders-title" style="margin-top: 16px">{{ t('Tag') }}</div>
-        <el-tag closable @close="filter.tag = ''">{{ filter.tag }}</el-tag>
+      <template v-if="topTags.length || filter.tag">
+        <div class="folders-title" style="margin-top: 16px">{{ t('Tags') }}</div>
+        <button v-for="tg in topTags" :key="tg.tag" :class="{ on: filter.tag === tg.tag }" @click="filter.tag = filter.tag === tg.tag ? '' : tg.tag">
+          #{{ tg.tag }} <span class="count">{{ tg.count }}</span>
+        </button>
+        <el-tag v-if="filter.tag && !topTags.some((x) => x.tag === filter.tag)" closable @close="filter.tag = ''">#{{ filter.tag }}</el-tag>
       </template>
     </aside>
 
     <section class="list">
       <div class="list-head">
-        <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, #number')" clearable />
+        <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, order or #number')" clearable />
       </div>
       <div v-if="selected.length" class="bulk">
         <div class="row">

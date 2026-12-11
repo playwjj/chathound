@@ -405,6 +405,8 @@ const zhCN: Record<string, string> = {
   'Write draft': '生成草稿',
   'Write drafts for agents': '为客服生成草稿',
   Yes: '是',
+  'Stores this agent works on': '负责的店铺',
+  'Leave empty for all stores. Agents limited to some stores see nothing of the others: conversations, customers, knowledge, reports.': '留空表示全部店铺。限定了店铺的客服看不到其他店铺的任何内容：会话、顾客、知识库、报表。',
   'readiness.ready': '可开启',
   'readiness.not_ready': '暂不建议',
   'readiness.collecting': '数据收集中',

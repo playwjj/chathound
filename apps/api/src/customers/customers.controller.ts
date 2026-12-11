@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { PrivacyService } from './privacy.service.js';
+import { AccessService } from '../auth/access.service.js';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsArray, IsOptional, IsString, MaxLength } from 'class-validator';
 import { CurrentActor, type Actor } from '../auth/actor.js';
@@ -32,24 +33,27 @@ export class CustomersController {
   constructor(
     private readonly customers: CustomersService,
     private readonly privacy: PrivacyService,
+    private readonly access: AccessService,
   ) {}
 
   @Get()
   @RequirePermissions('customers.read')
-  list(@Query() q: CustomersQuery) {
-    return this.customers.list(q);
+  list(@CurrentActor() actor: Actor, @Query() q: CustomersQuery) {
+    return this.customers.list({ ...q, ...this.access.scope(actor, q.storeId) });
   }
 
   /** Profile, identities, orders (with tracking) and conversation history. */
   @Get(':id')
   @RequirePermissions('customers.read')
-  get(@Param('id') id: string) {
+  async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.customer(actor, id);
     return this.customers.detail(id);
   }
 
   @Patch(':id')
   @RequirePermissions('customers.write')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateCustomerDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateCustomerDto) {
+    await this.access.customer(actor, id);
     return this.customers.update(actor, id, dto);
   }
 
@@ -57,6 +61,7 @@ export class CustomersController {
   @Get(':id/export')
   @RequirePermissions('customers.write')
   async export(@CurrentActor() actor: Actor, @Param('id') id: string, @Res() res: Response) {
+    await this.access.customer(actor, id);
     const data = await this.privacy.export(actor, id);
     res.setHeader('Content-Type', 'application/json; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="customer-${id}.json"`);
@@ -67,13 +72,16 @@ export class CustomersController {
   @Post(':id/erase')
   @HttpCode(200)
   @RequirePermissions('customers.write')
-  erase(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: EraseDto) {
+  async erase(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: EraseDto) {
+    await this.access.customer(actor, id);
     return this.privacy.erase(actor, id, dto.confirm);
   }
 
   @Post(':id/merge')
   @RequirePermissions('customers.write')
-  merge(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MergeCustomerDto) {
+  async merge(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MergeCustomerDto) {
+    await this.access.customer(actor, id);
+    await this.access.customer(actor, dto.sourceId);
     return this.customers.merge(actor, id, dto.sourceId);
   }
 }

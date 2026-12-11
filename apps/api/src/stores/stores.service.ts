@@ -69,8 +69,10 @@ export class StoresService {
     private readonly audit: AuditService,
   ) {}
 
-  async list() {
-    const rows = await this.db.selectFrom('stores').selectAll().where('archived_at', 'is', null).orderBy('created_at').execute();
+  async list(storeIds?: string[] | null) {
+    let q = this.db.selectFrom('stores').selectAll().where('archived_at', 'is', null).orderBy('created_at');
+    if (storeIds) q = q.where('id', 'in', storeIds.length ? storeIds : ['-']);
+    const rows = await q.execute();
     return rows.map(storeView);
   }
 
@@ -181,9 +183,10 @@ export class StoresService {
     };
   }
 
-  async listChannels(storeId?: string) {
+  async listChannels(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('channels').selectAll().orderBy('created_at');
     if (storeId) q = q.where('store_id', '=', storeId);
+    if (storeIds) q = q.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map((c) => this.channelView(c));
   }
 

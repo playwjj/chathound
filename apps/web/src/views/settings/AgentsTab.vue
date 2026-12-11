@@ -10,7 +10,7 @@ const users = ref<any[]>([]);
 const policy = ref<'off' | 'optional' | 'required'>('optional');
 const roles = ref<any[]>([]);
 const editing = ref<any>(null);
-const f = reactive({ username: '', displayName: '', email: '', password: '', roleIds: [] as string[], isActive: true });
+const f = reactive({ username: '', displayName: '', email: '', password: '', roleIds: [] as string[], storeIds: [] as string[], isActive: true });
 
 async function load() {
   [users.value, roles.value] = await Promise.all([api.get('/users'), api.get('/roles')]);
@@ -19,7 +19,7 @@ async function load() {
 onMounted(load);
 function edit(u?: any) {
   editing.value = u ?? {};
-  Object.assign(f, { username: u?.username ?? '', displayName: u?.displayName ?? '', email: u?.email ?? '', password: '', roleIds: u?.roles.map((r: any) => r.id) ?? [roles.value.find((r) => r.code === 'agent')?.id].filter(Boolean), isActive: u?.isActive ?? true });
+  Object.assign(f, { username: u?.username ?? '', displayName: u?.displayName ?? '', email: u?.email ?? '', password: '', roleIds: u?.roles.map((r: any) => r.id) ?? [roles.value.find((r) => r.code === 'agent')?.id].filter(Boolean), isActive: u?.isActive ?? true, storeIds: u?.storeIds ?? (session.me?.storeIds ?? []) });
 }
 async function setPolicy(v: string) {
   try {
@@ -38,11 +38,11 @@ async function save() {
   try {
     if (editing.value.id) {
       const body: any = { displayName: f.displayName, email: f.email || undefined };
-      if (editing.value.id !== session.me?.id) Object.assign(body, { roleIds: f.roleIds, isActive: f.isActive });
+      if (editing.value.id !== session.me?.id) Object.assign(body, { roleIds: f.roleIds, isActive: f.isActive, storeIds: f.storeIds });
       if (f.password) body.password = f.password;
       await api.patch(`/users/${editing.value.id}`, body);
     } else {
-      await api.post('/users', { username: f.username, displayName: f.displayName, email: f.email || undefined, password: f.password, roleIds: f.roleIds });
+      await api.post('/users', { username: f.username, displayName: f.displayName, email: f.email || undefined, password: f.password, roleIds: f.roleIds, storeIds: f.storeIds });
     }
     editing.value = null;
     await load();
@@ -70,6 +70,9 @@ async function save() {
       <el-table-column prop="displayName" :label="t('Name')" min-width="140" />
       <el-table-column prop="username" :label="t('Username')" width="140" />
       <el-table-column :label="t('Roles')" min-width="160"><template #default="{ row }">{{ row.roles.map((r: any) => t(r.name)).join(', ') }}</template></el-table-column>
+      <el-table-column :label="t('Stores')" min-width="140">
+        <template #default="{ row }">{{ row.storeIds.length ? row.storeIds.map((id: string) => session.stores.find((s) => s.id === id)?.name ?? '—').join(', ') : t('All stores') }}</template>
+      </el-table-column>
       <el-table-column :label="t('Status')" width="100"><template #default="{ row }"><el-tag size="small" :type="row.isActive ? 'success' : 'info'">{{ row.isActive ? t('Active') : t('Disabled') }}</el-tag></template></el-table-column>
       <el-table-column :label="t('Last sign-in')" width="120"><template #default="{ row }">{{ timeAgo(row.lastLoginAt) }}</template></el-table-column>
     </el-table>
@@ -82,6 +85,12 @@ async function save() {
         <template v-if="editing?.id !== session.me?.id">
           <el-form-item :label="t('Roles')">
             <el-checkbox-group v-model="f.roleIds"><el-checkbox v-for="r in roles" :key="r.id" :value="r.id">{{ t(r.name) }}</el-checkbox></el-checkbox-group>
+          </el-form-item>
+          <el-form-item :label="t('Stores this agent works on')">
+            <el-select v-model="f.storeIds" multiple :placeholder="t('All stores')" style="width: 100%">
+              <el-option v-for="st in session.stores" :key="st.id" :label="st.name" :value="st.id" />
+            </el-select>
+            <div class="muted small">{{ t('Leave empty for all stores. Agents limited to some stores see nothing of the others: conversations, customers, knowledge, reports.') }}</div>
           </el-form-item>
           <el-checkbox v-if="editing?.id" v-model="f.isActive">{{ t('Active') }}</el-checkbox>
         </template>

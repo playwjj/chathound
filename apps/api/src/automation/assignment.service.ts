@@ -12,9 +12,18 @@ import { WILDCARD } from '../auth/permissions.js';
 export class AssignmentService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  async pick(): Promise<string | null> {
-    const users = await this.db.selectFrom('users').select(['id', 'last_assigned_at']).where('is_active', '=', 1).where('availability', '=', 'online').execute();
+  async pick(storeId?: string): Promise<string | null> {
+    let users = await this.db.selectFrom('users').select(['id', 'last_assigned_at']).where('is_active', '=', 1).where('availability', '=', 'online').execute();
     if (!users.length) return null;
+    if (storeId) {
+      // Agents limited to other stores are not candidates.
+      const limits = await this.db.selectFrom('user_stores').select(['user_id', 'store_id']).where('user_id', 'in', users.map((u) => u.id)).execute();
+      users = users.filter((u) => {
+        const mine = limits.filter((l) => l.user_id === u.id);
+        return !mine.length || mine.some((l) => l.store_id === storeId);
+      });
+      if (!users.length) return null;
+    }
     const roles = await this.db
       .selectFrom('user_roles')
       .innerJoin('roles', 'roles.id', 'user_roles.role_id')

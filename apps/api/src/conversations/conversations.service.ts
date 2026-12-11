@@ -73,6 +73,7 @@ export interface ListQuery {
   page: number;
   pageSize: number;
   storeId?: string;
+  storeIds?: string[];
   status?: string;
   assignee?: string;
   channelId?: string;
@@ -107,6 +108,7 @@ export class ConversationsService {
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
       .leftJoin('users', 'users.id', 'conversations.assignee_id');
     if (q.storeId) query = query.where('conversations.store_id', '=', q.storeId);
+    if (q.storeIds) query = query.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.status) query = query.where('conversations.status', '=', q.status);
     if (q.channelId) query = query.where('conversations.channel_id', '=', q.channelId);
     if (q.customerId) query = query.where('conversations.customer_id', '=', q.customerId);
@@ -226,7 +228,7 @@ export class ConversationsService {
   }
 
   /** Most used tags on open/pending conversations (inbox quick filters). */
-  async topTags(storeId?: string) {
+  async topTags(storeId?: string, storeIds?: string[]) {
     let q = this.db
       .selectFrom('conversation_tags')
       .innerJoin('conversations', 'conversations.id', 'conversation_tags.conversation_id')
@@ -236,13 +238,15 @@ export class ConversationsService {
       .orderBy('n', 'desc')
       .limit(15);
     if (storeId) q = q.where('conversations.store_id', '=', storeId);
+    if (storeIds) q = q.where('conversations.store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map((r) => ({ tag: r.tag, count: Number(r.n) }));
   }
 
   /** Counts for the inbox sidebar. */
-  async counts(actor: Actor, storeId?: string) {
+  async counts(actor: Actor, storeId?: string, storeIds?: string[]) {
     let base = this.db.selectFrom('conversations');
     if (storeId) base = base.where('store_id', '=', storeId);
+    if (storeIds) base = base.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     const rows = await base
       .select(['status', (eb) => eb.fn.countAll<number>().as('n')])
       .groupBy('status')
@@ -611,6 +615,8 @@ export class ConversationsService {
     if (dto.assigneeId) {
       const u = await this.db.selectFrom('users').select(['id', 'is_active']).where('id', '=', dto.assigneeId).executeTakeFirst();
       if (!u || u.is_active !== 1) throw invalid('Unknown or inactive agent');
+      const limited = await this.db.selectFrom('user_stores').select('store_id').where('user_id', '=', dto.assigneeId).execute();
+      if (limited.length && !limited.some((r) => r.store_id === conv.store_id)) throw invalid('That agent does not work on this store');
     }
     if (dto.snoozedUntil && dto.snoozedUntil <= new Date()) throw invalid('Snooze until a time in the future');
     const patch: ConversationPatch = { updated_at: new Date() };

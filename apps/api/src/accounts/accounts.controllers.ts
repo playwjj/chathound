@@ -132,12 +132,14 @@ class CreateUserDto {
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
   @ApiProperty() @IsString() @MaxLength(256) password: string;
   @ApiProperty({ type: [String] }) @IsArray() @ArrayUnique() @IsString({ each: true }) roleIds: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Stores this agent works on; empty = all stores' }) @IsOptional() @IsArray() @ArrayUnique() @IsString({ each: true }) storeIds?: string[];
 }
 class UpdateUserDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) displayName?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayUnique() @IsString({ each: true }) roleIds?: string[];
+  @ApiPropertyOptional({ type: [String], description: 'Stores this agent works on; empty = all stores' }) @IsOptional() @IsArray() @ArrayUnique() @IsString({ each: true }) storeIds?: string[];
   @ApiPropertyOptional({ description: 'Temporary password; the agent sets their own at next sign-in' }) @IsOptional() @IsString() @MaxLength(256) password?: string;
 }
 

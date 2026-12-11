@@ -137,9 +137,10 @@ export class CustomersService {
     return !!mapped;
   }
 
-  async list(q: { page: number; pageSize: number; storeId?: string; q?: string }): Promise<Page<unknown>> {
+  async list(q: { page: number; pageSize: number; storeId?: string; storeIds?: string[]; q?: string }): Promise<Page<unknown>> {
     let query = this.db.selectFrom('customers');
     if (q.storeId) query = query.where('store_id', '=', q.storeId);
+    if (q.storeIds) query = query.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.q) {
       const like = `%${q.q.replace(/[%_\\]/g, '\\$&')}%`;
       query = query.where((eb) => eb.or([eb('name', 'like', like), eb('email', 'like', like), eb('phone', 'like', like)]));

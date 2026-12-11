@@ -11,6 +11,7 @@ import { invalid } from '../common/errors.js';
 import { FileStore } from '../common/files.js';
 import { CSV_COLUMNS } from './formats.js';
 import { IMPORT_FORMATS, ImportsService, type ImportFormat } from './imports.service.js';
+import { AccessService } from '../auth/access.service.js';
 
 class ImportDto {
   @ApiProperty({ description: 'Channel the conversations belong to (usually the email channel)' }) @IsString() channelId: string;
@@ -39,11 +40,13 @@ export class ImportsController {
   constructor(
     private readonly imports: ImportsService,
     private readonly files: FileStore,
+    private readonly access: AccessService,
   ) {}
 
   @Get()
-  list(@Query() q: ListQuery) {
-    return this.imports.list(q.storeId);
+  list(@CurrentActor() actor: Actor, @Query() q: ListQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.imports.list(s.storeId, s.storeIds);
   }
 
   /** Column and field reference for CSV / JSON. */
@@ -72,7 +75,8 @@ export class ImportsController {
   }
 
   @Get(':id')
-  get(@Param('id') id: string) {
+  async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.importRun(actor, id);
     return this.imports.get(id);
   }
 
@@ -80,6 +84,7 @@ export class ImportsController {
   @UseInterceptors(FileInterceptor('file', { storage: diskStorage({ destination: tmpdir() }), limits: { fileSize: 8 * 1024 * 1024 * 1024 } }))
   async start(@CurrentActor() actor: Actor, @Body() dto: ImportDto, @UploadedFile() file: { originalname: string; path: string } | undefined) {
     if (!file) throw invalid('No file uploaded (multipart field "file")');
+    await this.access.channel(actor, dto.channelId);
     const fileKey = await this.files.adopt('imports', file.originalname, file.path);
     return this.imports.start(actor, {
       channelId: dto.channelId,

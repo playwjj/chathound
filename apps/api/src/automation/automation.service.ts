@@ -103,9 +103,10 @@ export class AutomationService {
     if (!store) throw notFound('Store');
   }
 
-  async list(storeId?: string) {
+  async list(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('automation_rules').selectAll().orderBy('position').orderBy('created_at');
     if (storeId) q = q.where('store_id', '=', storeId);
+    if (storeIds) q = q.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map(ruleView);
   }
 

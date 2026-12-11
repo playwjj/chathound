@@ -4,6 +4,8 @@ import type { Request } from 'express';
 import { Public, RequirePermissions } from '../auth/decorators.js';
 import { invalid } from '../common/errors.js';
 import { EmailService } from './email.service.js';
+import { AccessService } from '../auth/access.service.js';
+import { CurrentActor, type Actor } from '../auth/actor.js';
 
 /**
  * Inbound email: a forwarder (Cloudflare Email Worker, Mailgun/SendGrid
@@ -13,7 +15,10 @@ import { EmailService } from './email.service.js';
 @ApiTags('email')
 @Controller()
 export class EmailController {
-  constructor(private readonly email: EmailService) {}
+  constructor(
+    private readonly email: EmailService,
+    private readonly access: AccessService,
+  ) {}
 
   @Public()
   @Post('inbound/email/:publicKey')
@@ -32,14 +37,16 @@ export class EmailController {
   @Post('channels/:id/poll-imap')
   @HttpCode(200)
   @RequirePermissions('stores.manage')
-  pollImap(@Param('id') id: string) {
+  async pollImap(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.channel(actor, id);
     return this.email.pollImap(id);
   }
 
   @Post('channels/:id/test-smtp')
   @HttpCode(200)
   @RequirePermissions('stores.manage')
-  testSmtp(@Param('id') id: string) {
+  async testSmtp(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.channel(actor, id);
     return this.email.testSmtp(id);
   }
 }

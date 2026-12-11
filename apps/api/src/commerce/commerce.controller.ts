@@ -7,6 +7,7 @@ import { Public, RequirePermissions } from '../auth/decorators.js';
 import { ApiError } from '../common/errors.js';
 import { PLATFORMS } from './connectors.js';
 import { CommerceService } from './commerce.service.js';
+import { AccessService } from '../auth/access.service.js';
 
 class ConnectionDto {
   @ApiProperty({ enum: PLATFORMS }) @IsIn(PLATFORMS) platform: string;
@@ -29,23 +30,29 @@ class SyncQuery {
 @ApiTags('commerce')
 @Controller()
 export class CommerceController {
-  constructor(private readonly commerce: CommerceService) {}
+  constructor(
+    private readonly commerce: CommerceService,
+    private readonly access: AccessService,
+  ) {}
 
   @Get('commerce-connections')
   @RequirePermissions('stores.manage')
-  list(@Query() q: ListQuery) {
-    return this.commerce.list(q.storeId);
+  list(@CurrentActor() actor: Actor, @Query() q: ListQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.commerce.list(s.storeId, s.storeIds);
   }
 
   @Post('stores/:storeId/commerce-connections')
   @RequirePermissions('stores.manage')
   create(@CurrentActor() actor: Actor, @Param('storeId') storeId: string, @Body() dto: ConnectionDto) {
+    this.access.assertStore(actor, storeId);
     return this.commerce.create(actor, storeId, dto);
   }
 
   @Patch('commerce-connections/:id')
   @RequirePermissions('stores.manage')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateConnectionDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateConnectionDto) {
+    await this.access.connection(actor, id);
     return this.commerce.update(actor, id, dto);
   }
 
@@ -53,20 +60,23 @@ export class CommerceController {
   @HttpCode(204)
   @RequirePermissions('stores.manage')
   async remove(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.connection(actor, id);
     await this.commerce.remove(actor, id);
   }
 
   @Post('commerce-connections/:id/sync')
   @HttpCode(202)
   @RequirePermissions('stores.manage')
-  sync(@Param('id') id: string, @Query() q: SyncQuery) {
+  async sync(@CurrentActor() actor: Actor, @Param('id') id: string, @Query() q: SyncQuery) {
+    await this.access.connection(actor, id);
     return this.commerce.triggerSync(id, q.full === 'true');
   }
 
   @Post('commerce-connections/:id/register-webhooks')
   @HttpCode(200)
   @RequirePermissions('stores.manage')
-  registerWebhooks(@Param('id') id: string) {
+  async registerWebhooks(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.connection(actor, id);
     return this.commerce.registerWebhooks(id);
   }
 
@@ -74,7 +84,8 @@ export class CommerceController {
   @Post('customers/:id/refresh-orders')
   @HttpCode(200)
   @RequirePermissions('customers.read')
-  async refreshCustomer(@Param('id') id: string) {
+  async refreshCustomer(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.customer(actor, id);
     await this.commerce.refreshCustomerOrders(id);
     return this.commerce.ordersForCustomer(id, 50);
   }

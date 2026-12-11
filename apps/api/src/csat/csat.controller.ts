@@ -5,6 +5,8 @@ import type { Request } from 'express';
 import { clientIp } from '../auth/actor.js';
 import { Public, RequirePermissions } from '../auth/decorators.js';
 import { CsatService } from './csat.service.js';
+import { AccessService } from '../auth/access.service.js';
+import { CurrentActor, type Actor } from '../auth/actor.js';
 
 class AnswerDto {
   @ApiProperty({ minimum: 1, maximum: 5 }) @IsInt() @Min(1) @Max(5) rating: number;
@@ -14,7 +16,10 @@ class AnswerDto {
 @ApiTags('csat')
 @Controller()
 export class CsatController {
-  constructor(private readonly csat: CsatService) {}
+  constructor(
+    private readonly csat: CsatService,
+    private readonly access: AccessService,
+  ) {}
 
   /** Public rating page data (link from the survey email). */
   @Public()
@@ -32,7 +37,8 @@ export class CsatController {
 
   @Get('conversations/:id/csat')
   @RequirePermissions('inbox.read')
-  forConversation(@Param('id') id: string) {
+  async forConversation(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
     return this.csat.forConversation(id);
   }
 }

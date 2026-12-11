@@ -10,6 +10,7 @@ import { PipelineService } from '../automation/pipeline.service.js';
 import { AiSettingsService } from './ai-settings.service.js';
 import { AiService, REWRITE_STYLES, type RewriteStyle } from './ai.service.js';
 import { AiRunsService } from './runs.service.js';
+import { AccessService } from '../auth/access.service.js';
 
 class EndpointDto {
   @ApiProperty({ example: 'https://api.openai.com/v1' }) @IsString() @MaxLength(500) baseUrl: string;
@@ -75,17 +76,20 @@ export class AiController {
     private readonly runs: AiRunsService,
     private readonly pipeline: PipelineService,
     private readonly conversations: ConversationsService,
+    private readonly access: AccessService,
   ) {}
 
   @Get('stores/:id/ai-settings')
   @RequirePermissions('ai.manage')
-  getSettings(@Param('id') id: string) {
+  getSettings(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    this.access.assertStore(actor, id);
     return this.settings.view(id);
   }
 
   @Patch('stores/:id/ai-settings')
   @RequirePermissions('ai.manage')
   updateSettings(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: AiSettingsDto) {
+    this.access.assertStore(actor, id);
     return this.settings.update(actor, id, dto);
   }
 
@@ -93,34 +97,39 @@ export class AiController {
   @Post('stores/:id/ai-settings/test')
   @HttpCode(200)
   @RequirePermissions('ai.manage')
-  test(@Param('id') id: string, @Body() dto: TestDto) {
+  test(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: TestDto) {
+    this.access.assertStore(actor, id);
     return this.ai.testEndpoint(id, dto.which);
   }
 
   /** Ask for a fresh AI draft now (synchronous). */
   @Post('conversations/:id/ai-draft')
   @RequirePermissions('inbox.reply')
-  draft(@Param('id') id: string, @Body() dto: DraftDto) {
+  async draft(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: DraftDto) {
+    await this.access.conversation(actor, id);
     return this.pipeline.draftOnDemand(id, dto.instruction);
   }
 
   @Post('conversations/:id/drafts/:draftId/send')
   @RequirePermissions('inbox.reply')
-  sendDraft(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('draftId') draftId: string, @Body() dto: SendDraftDto) {
+  async sendDraft(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('draftId') draftId: string, @Body() dto: SendDraftDto) {
+    await this.access.conversation(actor, id);
     return this.pipeline.sendDraft(actor, id, draftId, dto.text);
   }
 
   @Post('conversations/:id/drafts/:draftId/discard')
   @HttpCode(204)
   @RequirePermissions('inbox.reply')
-  async discardDraft(@Param('id') id: string, @Param('draftId') draftId: string) {
+  async discardDraft(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('draftId') draftId: string) {
+    await this.access.conversation(actor, id);
     await this.pipeline.discardDraft(id, draftId);
   }
 
   @Post('conversations/:id/translate')
   @HttpCode(200)
   @RequirePermissions('inbox.read')
-  async translate(@Param('id') id: string, @Body() dto: TranslateDto) {
+  async translate(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: TranslateDto) {
+    await this.access.conversation(actor, id);
     const conv = await this.conversations.row(id);
     return this.ai.translate(conv.store_id, dto.text, dto.target, id);
   }
@@ -129,7 +138,8 @@ export class AiController {
   @Post('conversations/:id/rewrite')
   @HttpCode(200)
   @RequirePermissions('inbox.reply')
-  rewrite(@Param('id') id: string, @Body() dto: RewriteDto) {
+  async rewrite(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: RewriteDto) {
+    await this.access.conversation(actor, id);
     return this.ai.rewrite(id, dto.text, dto.style);
   }
 
@@ -137,41 +147,45 @@ export class AiController {
   @Post('conversations/:id/translate-reply')
   @HttpCode(200)
   @RequirePermissions('inbox.reply')
-  translateReply(@Param('id') id: string, @Body() dto: TranslateReplyDto) {
+  async translateReply(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: TranslateReplyDto) {
+    await this.access.conversation(actor, id);
     return this.ai.translateReply(id, dto.text, dto.target);
   }
 
   @Post('conversations/:id/summarize')
   @HttpCode(200)
   @RequirePermissions('inbox.read')
-  summarize(@Param('id') id: string) {
+  async summarize(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
     return this.ai.summarize(id);
   }
 
   @Get('conversations/:id/ai-cost')
   @RequirePermissions('inbox.read')
-  cost(@Param('id') id: string) {
+  async cost(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
     return this.runs.conversationCost(id);
   }
 
   @Get('ai-runs')
   @RequirePermissions('reports.read')
-  listRuns(@Query() q: RunsQuery) {
-    return this.runs.list(q);
+  listRuns(@CurrentActor() actor: Actor, @Query() q: RunsQuery) {
+    return this.runs.list({ ...q, ...this.access.scope(actor, q.storeId) });
   }
 
   /** One AI run: context, tool calls, output, tokens, cost. Agents can open the run behind a message. */
   @Get('ai-runs/:id')
   @RequirePermissions('inbox.read')
-  run(@Param('id') id: string) {
+  async run(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.aiRun(actor, id);
     return this.runs.get(id);
   }
 
   @Get('reports/ai-usage')
   @RequirePermissions('reports.read')
-  usage(@Query() q: UsageQuery) {
+  usage(@CurrentActor() actor: Actor, @Query() q: UsageQuery) {
     const to = q.to ?? new Date();
     const from = q.from ?? new Date(to.getTime() - 30 * 86400_000);
-    return this.runs.usage({ storeId: q.storeId, from, to });
+    return this.runs.usage({ ...this.access.scope(actor, q.storeId), from, to });
   }
 }

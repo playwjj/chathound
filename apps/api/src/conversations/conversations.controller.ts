@@ -11,6 +11,7 @@ import { PageQuery } from '../common/pagination.js';
 import { AttachmentsService } from './attachments.service.js';
 import { ConversationsService, PRIORITIES, STATUSES, type ConversationStatus } from './conversations.service.js';
 import { MacrosService } from './macros.service.js';
+import { AccessService } from '../auth/access.service.js';
 
 class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
@@ -71,55 +72,67 @@ export class ConversationsController {
   constructor(
     private readonly conversations: ConversationsService,
     private readonly macros: MacrosService,
+    private readonly access: AccessService,
   ) {}
 
   @Get()
   @RequirePermissions('inbox.read')
   list(@CurrentActor() actor: Actor, @Query() q: ListConversationsQuery) {
-    return this.conversations.list(actor, q);
+    return this.conversations.list(actor, { ...q, ...this.access.scope(actor, q.storeId) });
   }
 
   @Get('tags')
   @RequirePermissions('inbox.read')
-  tags(@Query() q: CountsQuery) {
-    return this.conversations.topTags(q.storeId);
+  tags(@CurrentActor() actor: Actor, @Query() q: CountsQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.conversations.topTags(s.storeId, s.storeIds);
   }
 
   @Get('counts')
   @RequirePermissions('inbox.read')
   counts(@CurrentActor() actor: Actor, @Query() q: CountsQuery) {
-    return this.conversations.counts(actor, q.storeId);
+    const s = this.access.scope(actor, q.storeId);
+    return this.conversations.counts(actor, s.storeId, s.storeIds);
   }
 
   /** Change many conversations at once (status, assignee, priority, tags). */
   @Post('bulk')
   @HttpCode(200)
   @RequirePermissions('inbox.manage')
-  bulk(@CurrentActor() actor: Actor, @Body() dto: BulkDto) {
-    return this.conversations.bulk(actor, dto.ids, dto);
+  async bulk(@CurrentActor() actor: Actor, @Body() dto: BulkDto) {
+    // Conversations of other stores count as not found.
+    const allowed: string[] = [];
+    for (const id of dto.ids) if (await this.access.conversation(actor, id).then(() => true, () => false)) allowed.push(id);
+    const r = await this.conversations.bulk(actor, allowed, dto);
+    const missing = [...new Set(dto.ids)].filter((id) => !allowed.includes(id));
+    return { updated: r.updated, failed: r.failed + missing.length, results: [...r.results, ...missing.map((id) => ({ id, ok: false, error: 'Conversation not found' }))] };
   }
 
   @Get(':id')
   @RequirePermissions('inbox.read')
-  get(@Param('id') id: string) {
+  async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
     return this.conversations.get(id);
   }
 
   @Get(':id/messages')
   @RequirePermissions('inbox.read')
-  messages(@Param('id') id: string) {
+  async messages(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
     return this.conversations.messages(id);
   }
 
   @Patch(':id')
   @RequirePermissions('inbox.manage')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateConversationDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateConversationDto) {
+    await this.access.conversation(actor, id);
     return this.conversations.update(actor, id, dto);
   }
 
   @Post(':id/reply')
   @RequirePermissions('inbox.reply')
-  reply(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: ReplyDto) {
+  async reply(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: ReplyDto) {
+    await this.access.conversation(actor, id);
     if (dto.status && dto.status !== 'pending' && !can(actor, 'inbox.manage')) {
       throw new ApiError(403, 'forbidden', 'Missing permission', { missing: ['inbox.manage'] });
     }
@@ -128,20 +141,25 @@ export class ConversationsController {
 
   @Post(':id/notes')
   @RequirePermissions('inbox.reply')
-  note(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: NoteDto) {
+  async note(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: NoteDto) {
+    await this.access.conversation(actor, id);
     return this.conversations.note(actor, id, dto);
   }
 
   @Post(':id/merge')
   @RequirePermissions('inbox.manage')
-  merge(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MergeDto) {
+  async merge(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MergeDto) {
+    await this.access.conversation(actor, id);
+    await this.access.conversation(actor, dto.sourceId);
     return this.conversations.merge(actor, id, dto.sourceId);
   }
 
   @Post(':id/render-macro')
   @HttpCode(200)
   @RequirePermissions('inbox.reply')
-  renderMacro(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MacroRenderDto) {
+  async renderMacro(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: MacroRenderDto) {
+    await this.access.conversation(actor, id);
+    await this.access.macro(actor, dto.macroId);
     return this.macros.render(actor, dto.macroId, id);
   }
 }
@@ -164,23 +182,31 @@ class MacroQuery {
 @ApiTags('macros')
 @Controller('macros')
 export class MacrosController {
-  constructor(private readonly macros: MacrosService) {}
+  constructor(
+    private readonly macros: MacrosService,
+    private readonly access: AccessService,
+  ) {}
 
   @Get()
   @RequirePermissions('inbox.read')
-  list(@Query() q: MacroQuery) {
-    return this.macros.list(q.storeId);
+  list(@CurrentActor() actor: Actor, @Query() q: MacroQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.macros.list(s.storeId, s.storeIds);
   }
 
   @Post()
   @RequirePermissions('macros.manage')
   create(@CurrentActor() actor: Actor, @Body() dto: MacroDto) {
+    // Macros for all stores are for agents who see all stores.
+    if (dto.storeId) this.access.assertStore(actor, dto.storeId);
+    else if (actor.storeIds) throw new ApiError(403, 'forbidden', 'Pick a store: you only work on some stores');
     return this.macros.create(actor, dto);
   }
 
   @Patch(':id')
   @RequirePermissions('macros.manage')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateMacroDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateMacroDto) {
+    await this.access.macro(actor, id);
     return this.macros.update(actor, id, dto);
   }
 
@@ -188,6 +214,7 @@ export class MacrosController {
   @HttpCode(204)
   @RequirePermissions('macros.manage')
   async remove(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.macro(actor, id);
     await this.macros.remove(actor, id);
   }
 }
@@ -199,20 +226,25 @@ class UploadQuery {
 @ApiTags('attachments')
 @Controller('attachments')
 export class AttachmentsController {
-  constructor(private readonly attachments: AttachmentsService) {}
+  constructor(
+    private readonly attachments: AttachmentsService,
+    private readonly access: AccessService,
+  ) {}
 
   /** multipart/form-data with a `file` field; returns an id to pass in reply.attachmentIds. */
   @Post()
   @RequirePermissions('inbox.reply')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 50 * 1024 * 1024 } }))
-  upload(@Query() q: UploadQuery, @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined) {
+  upload(@CurrentActor() actor: Actor, @Query() q: UploadQuery, @UploadedFile() file: { originalname: string; mimetype: string; buffer: Buffer } | undefined) {
+    this.access.assertStore(actor, q.storeId);
     if (!file) throw invalid('No file uploaded (multipart field "file")');
     return this.attachments.create(q.storeId, { filename: file.originalname, contentType: file.mimetype, content: file.buffer });
   }
 
   @Get(':id')
   @RequirePermissions('inbox.read')
-  async download(@Param('id') id: string, @Res() res: Response) {
+  async download(@CurrentActor() actor: Actor, @Param('id') id: string, @Res() res: Response) {
+    await this.access.attachment(actor, id);
     const a = await this.attachments.get(id);
     const inline = /^image\/(png|jpeg|gif|webp)$/.test(a.content_type);
     res.setHeader('Content-Type', inline ? a.content_type : 'application/octet-stream');

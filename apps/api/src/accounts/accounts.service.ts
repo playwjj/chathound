@@ -95,8 +95,11 @@ export class AccountsService {
       .innerJoin('roles', 'roles.id', 'user_roles.role_id')
       .select(['user_roles.user_id', 'roles.id', 'roles.code', 'roles.name'])
       .execute();
+    const stores = await this.db.selectFrom('user_stores').select(['user_id', 'store_id']).execute();
     return users.map((u) => ({
       id: u.id,
+      /** Empty = all stores. */
+      storeIds: stores.filter((s) => s.user_id === u.id).map((s) => s.store_id),
       username: u.username,
       displayName: u.display_name,
       email: u.email,
@@ -116,13 +119,14 @@ export class AccountsService {
 
   async createUser(
     actor: Actor,
-    dto: { username: string; displayName: string; email?: string; password: string; roleIds: string[] },
+    dto: { username: string; displayName: string; email?: string; password: string; roleIds: string[]; storeIds?: string[] },
     opts: { mustChangePassword?: boolean; allowWeakPassword?: boolean } = {},
   ) {
     if (!/^[A-Za-z0-9_.-]{2,64}$/.test(dto.username)) throw invalid('Username may contain letters, digits, _ . - (2-64)');
     const weak = validatePasswordStrength(dto.password, dto.username);
     if (weak && !opts.allowWeakPassword) throw invalid(weak);
     await this.checkRoles(dto.roleIds);
+    await this.checkStores(dto.storeIds, actor, true);
     const id = newId();
     const now = new Date();
     await this.db.transaction().execute(async (trx) => {
@@ -143,9 +147,24 @@ export class AccountsService {
         })
         .execute();
       for (const roleId of dto.roleIds) await trx.insertInto('user_roles').values({ user_id: id, role_id: roleId }).execute();
-      await this.audit.record(actor, { action: 'user.created', entityType: 'user', entityId: id, changes: { username: dto.username, roleIds: dto.roleIds } }, trx);
+      for (const storeId of new Set(dto.storeIds ?? [])) await trx.insertInto('user_stores').values({ user_id: id, store_id: storeId }).execute();
+      await this.audit.record(actor, { action: 'user.created', entityType: 'user', entityId: id, changes: { username: dto.username, roleIds: dto.roleIds, storeIds: dto.storeIds ?? [] } }, trx);
     });
     return (await this.listUsers()).find((u) => u.id === id)!;
+  }
+
+  /**
+   * An administrator limited to some stores cannot hand out more than they
+   * have: no unlimited agents, no stores outside their own.
+   */
+  private async checkStores(storeIds: string[] | undefined, actor: Actor, creating: boolean) {
+    if (actor.storeIds) {
+      if ((creating && !storeIds?.length) || (storeIds && !storeIds.length)) throw invalid('Pick the stores this agent works on (you cannot give access to all stores)');
+      if (storeIds?.some((s) => !actor.storeIds!.includes(s))) throw invalid('You can only give access to stores you work on');
+    }
+    if (!storeIds?.length) return;
+    const found = await this.db.selectFrom('stores').select('id').where('id', 'in', storeIds).execute();
+    if (found.length !== new Set(storeIds).size) throw invalid('Unknown store');
   }
 
   private async checkRoles(roleIds: string[]) {
@@ -154,11 +173,18 @@ export class AccountsService {
     if (found.length !== new Set(roleIds).size) throw invalid('Unknown role');
   }
 
-  async updateUser(actor: Actor, id: string, dto: { displayName?: string; email?: string | null; isActive?: boolean; roleIds?: string[]; password?: string }) {
+  async updateUser(actor: Actor, id: string, dto: { displayName?: string; email?: string | null; isActive?: boolean; roleIds?: string[]; storeIds?: string[]; password?: string }) {
     const user = await this.db.selectFrom('users').select(['id', 'username']).where('id', '=', id).executeTakeFirst();
     if (!user) throw notFound('User');
+    if (actor.storeIds && id !== actor.id) {
+      // Limited administrators manage only agents whose stores are all theirs.
+      const theirs = (await this.db.selectFrom('user_stores').select('store_id').where('user_id', '=', id).execute()).map((r) => r.store_id);
+      if (!theirs.length || theirs.some((st) => !actor.storeIds!.includes(st))) throw notFound('User');
+    }
     if (id === actor.id && (dto.isActive === false || dto.roleIds)) throw invalid('You cannot deactivate yourself or change your own roles');
     if (dto.roleIds) await this.checkRoles(dto.roleIds);
+    await this.checkStores(dto.storeIds, actor, false);
+    if (id === actor.id && dto.storeIds) throw invalid('You cannot change your own stores');
     if (dto.password) {
       const weak = validatePasswordStrength(dto.password, user.username);
       if (weak) throw invalid(weak);
@@ -178,6 +204,10 @@ export class AccountsService {
       if (dto.roleIds) {
         await trx.deleteFrom('user_roles').where('user_id', '=', id).execute();
         for (const roleId of dto.roleIds) await trx.insertInto('user_roles').values({ user_id: id, role_id: roleId }).execute();
+      }
+      if (dto.storeIds) {
+        await trx.deleteFrom('user_stores').where('user_id', '=', id).execute();
+        for (const storeId of new Set(dto.storeIds)) await trx.insertInto('user_stores').values({ user_id: id, store_id: storeId }).execute();
       }
       if (dto.isActive === false || dto.password) await trx.deleteFrom('sessions').where('user_id', '=', id).execute();
       const { password: _p, ...logged } = dto;

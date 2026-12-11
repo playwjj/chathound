@@ -58,6 +58,11 @@ export interface UserRolesTable {
   role_id: string;
 }
 
+export interface UserStoresTable {
+  user_id: string;
+  store_id: string;
+}
+
 export interface SessionsTable {
   id: string;
   user_id: string;
@@ -425,6 +430,7 @@ export interface DB {
   users: UsersTable;
   roles: RolesTable;
   user_roles: UserRolesTable;
+  user_stores: UserStoresTable;
   sessions: SessionsTable;
   login_challenges: LoginChallengesTable;
   app_settings: AppSettingsTable;

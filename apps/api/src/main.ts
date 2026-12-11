@@ -1,9 +1,8 @@
-import { NestFactory } from '@nestjs/core';
-import { AppModule } from './app.module';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  app.setGlobalPrefix('v1', { exclude: ['healthz'] });
-  await app.listen(process.env.PORT ?? 3000);
-}
-void bootstrap();
+const app = await createApp();
+app.enableShutdownHooks();
+const { port } = loadConfig();
+await app.listen(port);
+console.log(`ChatHound listening on :${port} (API docs at /v1/docs)`);

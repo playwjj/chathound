@@ -30,6 +30,7 @@ class AiSettingsDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() shareOrderData?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsNumber() minConfidence?: number;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(4000) styleGuide?: string;
+  @ApiPropertyOptional({ description: 'USD per calendar month (UTC), 0 = no limit' }) @IsOptional() @IsNumber() monthlyBudget?: number;
 }
 
 class TestDto {
@@ -48,6 +49,10 @@ class TranslateDto {
 class RewriteDto {
   @ApiProperty() @IsString() @MaxLength(20_000) text: string;
   @ApiProperty({ enum: REWRITE_STYLES }) @IsIn(REWRITE_STYLES) style: RewriteStyle;
+}
+class TranslateReplyDto {
+  @ApiProperty() @IsString() @MaxLength(20_000) text: string;
+  @ApiPropertyOptional({ description: "Language code; default: the customer's detected language" }) @IsOptional() @IsString() @MaxLength(32) target?: string;
 }
 class RunsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
@@ -126,6 +131,14 @@ export class AiController {
   @RequirePermissions('inbox.reply')
   rewrite(@Param('id') id: string, @Body() dto: RewriteDto) {
     return this.ai.rewrite(id, dto.text, dto.style);
+  }
+
+  /** The agent's reply in the customer's language (returned for review, not sent). */
+  @Post('conversations/:id/translate-reply')
+  @HttpCode(200)
+  @RequirePermissions('inbox.reply')
+  translateReply(@Param('id') id: string, @Body() dto: TranslateReplyDto) {
+    return this.ai.translateReply(id, dto.text, dto.target);
   }
 
   @Post('conversations/:id/summarize')

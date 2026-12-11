@@ -25,6 +25,7 @@ interface Message {
   status: string | null;
   error: string | null;
   aiRunId: string | null;
+  originalText: string | null;
   attachments: Array<{ id: string; filename: string; contentType: string; size: number; url: string }>;
   createdAt: string;
 }
@@ -65,6 +66,27 @@ async function mergeInto(targetId: string) {
   }
 }
 const beforeRewrite = ref<string | null>(null);
+// Reply translated into the customer's language: what the agent wrote is kept and sent along.
+const beforeTranslate = ref<string | null>(null);
+const translating = ref(false);
+const showOriginal = ref<Record<string, boolean>>({});
+async function translateReply() {
+  if (!text.value.trim()) return;
+  translating.value = true;
+  try {
+    const r = await api.post<{ text: string }>(`/conversations/${props.id}/translate-reply`, { text: text.value });
+    beforeTranslate.value = beforeTranslate.value ?? text.value;
+    text.value = r.text;
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    translating.value = false;
+  }
+}
+function undoTranslate() {
+  if (beforeTranslate.value !== null) text.value = beforeTranslate.value;
+  beforeTranslate.value = null;
+}
 const showHtml = ref<Record<string, boolean>>({});
 
 const pendingDraft = computed(() => [...messages.value].reverse().find((m) => m.kind === 'ai_draft' && m.status === 'pending') ?? null);
@@ -112,10 +134,16 @@ async function send(status?: string) {
       const mentions = agents.value.filter((a) => text.value.includes(`@${a.displayName}`)).map((a) => a.id);
       await api.post(`/conversations/${props.id}/notes`, { text: text.value, mentions });
     } else {
-      await api.post(`/conversations/${props.id}/reply`, { text: text.value, attachmentIds: pendingAttachments.value.map((a) => a.id), ...(status && { status }) });
+      await api.post(`/conversations/${props.id}/reply`, {
+        text: text.value,
+        attachmentIds: pendingAttachments.value.map((a) => a.id),
+        ...(status && { status }),
+        ...(beforeTranslate.value && { originalText: beforeTranslate.value }),
+      });
     }
     text.value = '';
     beforeRewrite.value = null;
+    beforeTranslate.value = null;
     pendingAttachments.value = [];
     emit('changed');
     await load();
@@ -304,6 +332,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
               </div>
               <pre class="wrap">{{ m.text }}</pre>
               <div v-if="translations[m.id]" class="translation"><pre class="wrap">{{ translations[m.id] }}</pre></div>
+              <div v-if="m.originalText && showOriginal[m.id]" class="translation"><pre class="wrap">{{ m.originalText }}</pre></div>
               <iframe v-if="m.html && showHtml[m.id]" class="html" sandbox="" :srcdoc="sandboxDoc(m.html)" />
               <div v-if="m.attachments.length" class="atts">
                 <a v-for="a in m.attachments" :key="a.id" :href="a.url" target="_blank" rel="noopener">
@@ -317,6 +346,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
                 <span v-if="m.status === 'queued'">{{ t('sending…') }}</span>
                 <span v-if="m.status === 'failed'" class="failed">{{ t('failed') }}: {{ m.error }}</span>
                 <a v-if="m.aiRunId" @click="runId = m.aiRunId">{{ t('AI run') }}</a>
+                <a v-if="m.originalText" @click="showOriginal[m.id] = !showOriginal[m.id]">{{ showOriginal[m.id] ? t('Hide what I wrote') : t('Translated · show what was written') }}</a>
                 <a v-if="m.direction === 'in' && conv.aiTier !== null" @click="translate(m)">{{ t('Translate') }}</a>
                 <a v-if="m.html" @click="showHtml[m.id] = !showHtml[m.id]">{{ showHtml[m.id] ? t('Hide original') : t('Show original') }}</a>
                 <a v-if="m.direction === 'out' && m.kind === 'message' && can('kb.write')" @click="saveToKb(m)">{{ t('Save to KB') }}</a>
@@ -369,6 +399,10 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
             </template>
           </el-dropdown>
           <el-button v-if="beforeRewrite !== null" size="small" text @click="undoRewrite">{{ t('Undo rewrite') }}</el-button>
+          <el-button v-if="mode === 'reply' && conv.language && !conv.language.toLowerCase().startsWith(locale.slice(0, 2))" size="small" text :loading="translating" :disabled="!text.trim()" @click="translateReply">
+            {{ t('Translate to customer\'s language ({lang})', { lang: conv.language }) }}
+          </el-button>
+          <el-button v-if="beforeTranslate !== null" size="small" text @click="undoTranslate">{{ t('Undo translation') }}</el-button>
           <span class="grow" />
           <el-button v-if="mode === 'reply' && can('inbox.manage')" size="small" :disabled="!text.trim()" @click="send('resolved')">{{ t('Send and resolve') }}</el-button>
           <el-button type="primary" size="small" :loading="sending" :disabled="!text.trim()" @click="send()">{{ mode === 'note' ? t('Add note') : t('Send') }}</el-button>

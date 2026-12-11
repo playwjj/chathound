@@ -17,6 +17,7 @@ import { EmailService } from '../email/email.service.js';
 import { SlaService } from './sla.service.js';
 import { AssignmentService } from './assignment.service.js';
 import { MaintenanceService } from '../maintenance/maintenance.service.js';
+import { HealthService } from '../maintenance/health.service.js';
 import { isOpen, DEFAULT_AUTO_REPLY, type AutoReplySettings, type BusinessHours } from '../stores/business-hours.js';
 import { AutomationService, type RuleFacts } from './automation.service.js';
 
@@ -60,6 +61,7 @@ export class PipelineService implements OnApplicationShutdown {
     private readonly sla: SlaService,
     private readonly maintenance: MaintenanceService,
     private readonly assignment: AssignmentService,
+    private readonly health: HealthService,
   ) {
     jobs.register({ type: 'conversation.inbound', maxAttempts: 2, run: (ctx) => this.process(ctx.job.payload.conversationId, ctx.job.payload.messageId, ctx.job.payload.created === true) });
     jobs.register({ type: 'ai.draft', maxAttempts: 1, run: (ctx) => this.draftOnDemand(ctx.job.payload.conversationId, ctx.job.payload.instruction) });
@@ -73,6 +75,7 @@ export class PipelineService implements OnApplicationShutdown {
       this.conversations.unsnoozeDue().catch((e) => this.logger.warn(String(e)));
       this.sla.checkDue().catch((e) => this.logger.warn(String(e)));
       if (this.tick % 2 === 0) this.email.scheduleImapPolls().catch((e) => this.logger.warn(String(e)));
+      if (this.tick % 10 === 5) this.health.alert().catch((e) => this.logger.warn(String(e)));
       if (this.tick % 60 === 1) this.maintenance.run().catch((e) => this.logger.warn(String(e)));
       if (this.tick % 15 === 0) this.commerce.scheduleSyncs().catch((e) => this.logger.warn(String(e)));
     }, 60_000);
@@ -108,6 +111,13 @@ export class PipelineService implements OnApplicationShutdown {
 
     const cfg = await this.aiSettings.config(conv.store_id);
     let cls: Classification | null = null;
+    // Budget used up: AI pauses, the conversation goes to a human (noted once per conversation).
+    if (cfg.enabled && (await this.aiSettings.spend(conv.store_id)).exceeded) {
+      const noted = await this.db.selectFrom('messages').select('id').where('conversation_id', '=', conversationId).where('kind', '=', 'event').where('body_text', 'like', 'AI paused%').executeTakeFirst();
+      await this.conversations.systemUpdate(conversationId, { needs_human: 1 });
+      if (!noted) await this.conversations.event(conversationId, 'AI paused: the monthly AI budget is used up');
+      cfg.enabled = false;
+    }
     if (cfg.enabled) {
       cls = await this.ai.classify(conversationId, messageId);
       if (cls) {

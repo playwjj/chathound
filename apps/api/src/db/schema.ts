@@ -250,6 +250,7 @@ export interface MessagesTable {
   email_message_id: string | null;
   email_in_reply_to: string | null;
   email_references: string | null;
+  original_text: string | null;
   created_at: Ts;
   updated_at: Ts;
 }

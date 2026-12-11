@@ -1,6 +1,12 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { sql } from 'kysely';
 import { DATABASE, type Database } from '../db/database.js';
+import { parseJson } from '../common/json.js';
+import { TIER_A_INTENTS } from '../ai/guardrails.js';
+
+/** Evidence needed before suggesting auto-replies for a tier A intent. */
+export const READY_MIN_REVIEWED = 20;
+export const READY_MIN_ACCEPTANCE = 0.9;
 
 function median(xs: number[]): number | null {
   if (!xs.length) return null;
@@ -116,6 +122,81 @@ export class ReportsService {
         satisfiedRate: ratings.length ? Math.round((ratings.filter((r) => r.rating! >= 4).length / ratings.length) * 1000) / 10 : null,
         distribution: Object.fromEntries([1, 2, 3, 4, 5].map((n) => [n, ratings.filter((r) => r.rating === n).length])),
       },
+    };
+  }
+
+  /**
+   * AI quality from the run audit: per intent how drafts fared with agents,
+   * and the questions the AI could not answer for lack of knowledge.
+   */
+  async aiQuality(q: { storeId?: string; from: Date; to: Date }) {
+    let runsQ = this.db
+      .selectFrom('ai_runs')
+      .select(['intent', 'tier', 'disposition', 'tool_calls', 'input_summary', 'conversation_id', 'error', 'created_at'])
+      .where('purpose', '=', 'reply')
+      .where('created_at', '>=', q.from)
+      .where('created_at', '<', q.to)
+      .orderBy('created_at', 'desc')
+      .limit(5000);
+    if (q.storeId) runsQ = runsQ.where('store_id', '=', q.storeId);
+    const runs = await runsQ.execute();
+
+    const byIntent = new Map<string, Record<string, number>>();
+    for (const r of runs) {
+      const k = r.intent ?? 'unclassified';
+      const row = byIntent.get(k) ?? {};
+      row[r.disposition] = (row[r.disposition] ?? 0) + 1;
+      row.total = (row.total ?? 0) + 1;
+      byIntent.set(k, row);
+    }
+    const intents = [...byIntent.entries()]
+      .map(([intent, d]) => {
+        const reviewed = (d.sent_as_is ?? 0) + (d.edited ?? 0) + (d.discarded ?? 0);
+        const acceptance = reviewed ? (d.sent_as_is ?? 0) / reviewed : null;
+        const tierA = TIER_A_INTENTS.includes(intent as never);
+        return {
+          intent,
+          tierA,
+          total: d.total ?? 0,
+          autoSent: d.auto_sent ?? 0,
+          sentAsIs: d.sent_as_is ?? 0,
+          edited: d.edited ?? 0,
+          discarded: d.discarded ?? 0,
+          handoff: d.handoff ?? 0,
+          waiting: d.draft ?? 0,
+          errors: d.error ?? 0,
+          reviewed,
+          acceptanceRate: acceptance === null ? null : Math.round(acceptance * 1000) / 10,
+          /** Tier A only: enough reviewed drafts accepted unchanged to suggest auto-replies. */
+          autoReplyReadiness: !tierA ? null : reviewed < READY_MIN_REVIEWED ? 'collecting' : (acceptance ?? 0) >= READY_MIN_ACCEPTANCE ? 'ready' : 'not_ready',
+        };
+      })
+      .sort((a, b) => b.total - a.total);
+
+    // Knowledge gaps: the AI looked things up and found nothing, or handed over for lack of a source.
+    const gaps = new Map<string, { question: string; count: number; intent: string | null; conversationId: string | null; lastAt: Date }>();
+    for (const r of runs) {
+      const calls = parseJson<Array<{ name: string; sources: string[] }>>(r.tool_calls, []);
+      const searches = calls.filter((c) => c.name === 'search_knowledge' || c.name === 'search_products');
+      const emptySearch = searches.length > 0 && searches.every((c) => !c.sources?.length);
+      const noSourceHandoff = r.disposition === 'handoff' && !calls.some((c) => c.sources?.length);
+      if (!emptySearch && !noSourceHandoff) continue;
+      if (calls.some((c) => c.name === 'get_order' || c.name === 'list_customer_orders')) continue; // order lookups are not knowledge gaps
+      const question = (r.input_summary ?? '').trim();
+      if (!question) continue;
+      const key = question.toLowerCase().replace(/\s+/g, ' ').replace(/[^\p{L}\p{N} ]/gu, '').slice(0, 80);
+      const g = gaps.get(key);
+      if (g) {
+        g.count++;
+        if (r.created_at > g.lastAt) Object.assign(g, { lastAt: r.created_at, conversationId: r.conversation_id });
+      } else gaps.set(key, { question: question.slice(0, 300), count: 1, intent: r.intent, conversationId: r.conversation_id, lastAt: r.created_at });
+    }
+    return {
+      from: q.from,
+      to: q.to,
+      thresholds: { minReviewed: READY_MIN_REVIEWED, minAcceptance: READY_MIN_ACCEPTANCE * 100 },
+      intents,
+      gaps: [...gaps.values()].sort((a, b) => b.count - a.count || b.lastAt.getTime() - a.lastAt.getTime()).slice(0, 30),
     };
   }
 

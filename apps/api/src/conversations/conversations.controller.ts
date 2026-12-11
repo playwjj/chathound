@@ -41,6 +41,7 @@ class ReplyDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(100_000) text: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) attachmentIds?: string[];
   @ApiPropertyOptional({ enum: STATUSES, description: 'Status after sending (default: pending)' }) @IsOptional() @IsIn(STATUSES) status?: ConversationStatus;
+  @ApiPropertyOptional({ description: 'What the agent wrote, when `text` is its translation into the customer\'s language' }) @IsOptional() @IsString() @MaxLength(100_000) originalText?: string;
 }
 
 class NoteDto {

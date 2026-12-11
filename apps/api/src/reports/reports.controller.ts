@@ -63,6 +63,12 @@ export class ReportsController {
     this.sendCsv(res, `ai-runs-${from.toISOString().slice(0, 10)}-${to.toISOString().slice(0, 10)}.csv`, body);
   }
 
+  /** Draft acceptance per intent, auto-reply readiness for tier A, and knowledge gaps. */
+  @Get('ai-quality')
+  aiQuality(@Query() q: RangeQuery) {
+    return this.reports.aiQuality(range(q));
+  }
+
   @Get('csat-comments')
   comments(@Query() q: RangeQuery) {
     return this.reports.csatComments(range(q));

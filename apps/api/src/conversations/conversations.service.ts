@@ -43,6 +43,8 @@ export function messageView(m: MessagesTable, attachments: Array<{ id: string; f
     status: m.status,
     error: m.error,
     aiRunId: m.ai_run_id,
+    /** What the agent wrote when the reply was translated into the customer's language. */
+    originalText: m.original_text ?? null,
     mentions: parseJson<string[]>(m.mentions, []),
     attachments: attachments.map((a) => ({ id: a.id, filename: a.filename, contentType: a.content_type, size: a.size, url: `/v1/attachments/${a.id}` })),
     createdAt: m.created_at,
@@ -350,6 +352,7 @@ export class ConversationsService {
       email?: { messageId: string | null; inReplyTo: string | null; references: string | null };
       attachmentIds?: string[];
       attachmentOwner?: string;
+      originalText?: string | null;
     },
   ): Promise<MessagesTable> {
     const id = newId();
@@ -371,6 +374,7 @@ export class ConversationsService {
       email_message_id: m.email?.messageId ?? null,
       email_in_reply_to: m.email?.inReplyTo ?? null,
       email_references: m.email?.references ?? null,
+      original_text: m.originalText ?? null,
       created_at: now,
       updated_at: now,
     };
@@ -485,7 +489,7 @@ export class ConversationsService {
   async reply(
     actor: Actor,
     conversationId: string,
-    dto: { text: string; html?: string | null; attachmentIds?: string[]; status?: ConversationStatus },
+    dto: { text: string; html?: string | null; attachmentIds?: string[]; status?: ConversationStatus; originalText?: string | null },
     opts: { senderType?: SenderType; aiRunId?: string | null } = {},
   ) {
     const conv = await this.row(conversationId);
@@ -504,6 +508,7 @@ export class ConversationsService {
       status: channel.kind === 'email' ? 'queued' : 'sent',
       aiRunId: opts.aiRunId ?? null,
       attachmentIds: dto.attachmentIds,
+      originalText: dto.originalText?.trim() && dto.originalText.trim() !== text ? dto.originalText.trim().slice(0, 100_000) : null,
     });
     if (channel.kind === 'email') {
       await this.jobs.enqueue('email.send', { messageId: msg.id }, { priority: 8, maxAttempts: 5 });

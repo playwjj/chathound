@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Search, Plus } from '@element-plus/icons-vue';
 import { api, errorText, type Page } from '../api';
@@ -7,6 +8,8 @@ import { can, session } from '../session';
 import { t } from '../i18n';
 import { timeAgo } from '../format';
 
+const route = useRoute();
+const router = useRouter();
 const source = ref('');
 const q = ref('');
 const rows = ref<any[]>([]);
@@ -26,6 +29,13 @@ async function load() {
 }
 onMounted(async () => {
   await load();
+  // Opened from a knowledge gap: start an article for that question.
+  if (route.query.new) {
+    edit();
+    form.title = String(route.query.title ?? '');
+    form.body = '';
+    void router.replace({ query: {} });
+  }
   const m = await api.get('/kb/mode', { storeId: session.storeId });
   mode.value = m.mode;
   unindexed.value = m.unindexed;

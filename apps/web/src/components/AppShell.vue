@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { ChatDotRound, User, Reading, DataLine, Setting, Moon, Sunny } from '@element-plus/icons-vue';
 import { session, can, logout, setStore } from '../session';
@@ -19,6 +19,17 @@ const nav = computed(() =>
     { to: '/settings', icon: Setting, label: t('Settings'), perm: '' },
   ].filter((n) => !n.perm || can(n.perm)),
 );
+const health = ref<{ errors: number; warnings: number } | null>(null);
+async function checkHealth() {
+  if (!can('stores.manage')) return;
+  health.value = await api.get('/system/health/summary').catch(() => null);
+}
+onMounted(() => {
+  void checkHealth();
+  healthTimer = setInterval(checkHealth, 5 * 60_000);
+});
+let healthTimer: ReturnType<typeof setInterval> | undefined;
+onBeforeUnmount(() => clearInterval(healthTimer));
 const currentStore = computed(() => session.stores.find((s) => s.id === session.storeId));
 const active = (to: string) => route.path.startsWith(to);
 
@@ -74,6 +85,9 @@ function onCommand(cmd: string) {
       </el-dropdown>
     </nav>
     <main class="main">
+      <div v-if="health?.errors && !route.path.startsWith('/settings/health')" class="health-bar" @click="router.push('/settings/health')">
+        ⚠ {{ t('{n} problem(s) need attention — open System health', { n: health.errors }) }}
+      </div>
       <router-view v-if="session.stores.length || route.path.startsWith('/settings') || route.path === '/profile'" :key="session.storeId" />
       <div v-else class="page">
         <el-empty :description="t('No store yet. Create one in Settings → Stores to start.')">
@@ -95,7 +109,10 @@ function onCommand(cmd: string) {
 .dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ch-rail); }
 .dot.online { background: #22c55e; }
 .dot.away { background: #9ca3af; }
-.main { flex: 1; min-width: 0; position: relative; height: 100%; }
+.main { flex: 1; min-width: 0; position: relative; height: 100%; display: flex; flex-direction: column; }
+.main > :not(.health-bar) { flex: 1 1 0; min-height: 0; height: auto !important; }
+.health-bar { background: #fdecec; color: #b42318; padding: 6px 16px; font-size: 13px; cursor: pointer; flex: 0 0 auto; }
+html.dark .health-bar { background: #3a1616; color: #ff9b91; }
 .store { width: 36px; height: 28px; border-radius: 6px; border: 1px solid #374151; color: #e5e7eb; font-size: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 8px; }
 @media (max-width: 720px) {
   .rail { width: 56px; }

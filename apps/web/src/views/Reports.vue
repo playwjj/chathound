@@ -6,8 +6,9 @@ import { t } from '../i18n';
 import { dateTime, usd } from '../format';
 import AiRunDrawer from '../components/AiRunDrawer.vue';
 import TeamReport from './TeamReport.vue';
+import AiQualityReport from './AiQualityReport.vue';
 
-const tab = ref<'team' | 'ai'>('team');
+const tab = ref<'team' | 'ai' | 'quality'>('team');
 function exportCsv() {
   const q = new URLSearchParams({ from: new Date(Date.now() - days.value * 86400_000).toISOString(), ...(session.storeId && { storeId: session.storeId }) });
   window.location.href = `/v1/reports/${tab.value === 'team' ? 'team.csv' : 'ai-runs.csv'}?${q}`;
@@ -42,9 +43,10 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
       <el-radio-group v-model="tab" size="small" style="margin-left: 16px">
         <el-radio-button value="team">{{ t('Team & satisfaction') }}</el-radio-button>
         <el-radio-button value="ai">{{ t('AI usage & audit') }}</el-radio-button>
+        <el-radio-button value="quality">{{ t('AI quality') }}</el-radio-button>
       </el-radio-group>
       <span class="grow" />
-      <el-button size="small" style="margin-right: 8px" @click="exportCsv">{{ t('Export CSV') }}</el-button>
+      <el-button v-if="tab !== 'quality'" size="small" style="margin-right: 8px" @click="exportCsv">{{ t('Export CSV') }}</el-button>
       <el-radio-group v-model="days" size="small" @change="load">
         <el-radio-button :value="7">7 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="30">30 {{ t('days') }}</el-radio-button>
@@ -52,6 +54,7 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
       </el-radio-group>
     </div>
     <TeamReport v-if="tab === 'team'" :days="days" />
+    <AiQualityReport v-if="tab === 'quality'" :days="days" />
     <template v-if="tab === 'ai' && usage">
       <div class="tiles">
         <div class="card tile"><div class="muted small">{{ t('Estimated cost') }}</div><div class="big">{{ usd(usage.totals.cost) }}</div></div>

@@ -12,7 +12,7 @@ const eps = reactive<Record<'main' | 'fast' | 'embedding', Ep>>({
   fast: blank(),
   embedding: blank(),
 });
-const form = reactive({ enabled: false, autoReply: false, disabledIntents: [] as string[], drafts: true, shareOrderData: true, minConfidence: 0.75, styleGuide: '' });
+const form = reactive({ monthlyBudget: 0, enabled: false, autoReply: false, disabledIntents: [] as string[], drafts: true, shareOrderData: true, minConfidence: 0.75, styleGuide: '' });
 const testing = ref('');
 
 function blank(): Ep {
@@ -33,6 +33,7 @@ async function load() {
     shareOrderData: view.value.shareOrderData,
     minConfidence: view.value.minConfidence,
     styleGuide: view.value.styleGuide,
+    monthlyBudget: view.value.monthlyBudget,
   });
 }
 onMounted(load);
@@ -118,6 +119,17 @@ const labels: Record<string, string> = { main: 'Main model (replies)', fast: 'Fa
       <p class="muted small">{{ t('The A-tier list is fixed by ChatHound; you can only switch items off or make it stricter.') }}</p>
     </div>
 
+    <div class="card block">
+      <h3>{{ t('Monthly budget') }}</h3>
+      <div class="row">
+        <el-input-number v-model="form.monthlyBudget" :min="0" :step="10" :precision="2" />
+        <span class="muted">USD · {{ t('0 = no limit') }}</span>
+        <span class="grow" />
+        <span>{{ t('Spent this month') }}: <b>${{ Number(view.spentThisMonth ?? 0).toFixed(2) }}</b></span>
+      </div>
+      <el-progress v-if="form.monthlyBudget > 0" :percentage="Math.min(100, Math.round(((view.spentThisMonth ?? 0) / form.monthlyBudget) * 100))" :status="(view.spentThisMonth ?? 0) >= form.monthlyBudget ? 'exception' : (view.spentThisMonth ?? 0) >= form.monthlyBudget * 0.8 ? 'warning' : undefined" />
+      <p class="muted small">{{ t('At 80% administrators are warned. At 100% AI pauses until next month: conversations go to agents, nothing else changes.') }}</p>
+    </div>
     <div class="card block">
       <h3>{{ t('Style guide') }}</h3>
       <el-input v-model="form.styleGuide" type="textarea" :rows="4" :placeholder="t('Tone and wording, e.g. friendly, use the customer\'s first name, sign as \'The Hound team\'.')" />

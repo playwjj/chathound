@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import { AuditService } from '../audit/audit.service.js';
 import { JobsService } from '../jobs/jobs.js';
+import { HealthService } from '../maintenance/health.service.js';
+import { ApiError } from '../common/errors.js';
 import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
 import { parseJson } from '../common/json.js';
@@ -31,6 +33,8 @@ interface StoredSettings {
   minConfidence: number;
   /** Extra instructions for tone (never weakens guardrails: they are code). */
   styleGuide: string;
+  /** USD per calendar month (UTC); 0 = no limit. At the limit AI pauses and conversations go to humans. */
+  monthlyBudget: number;
 }
 
 const DEFAULTS: StoredSettings = {
@@ -44,6 +48,7 @@ const DEFAULTS: StoredSettings = {
   shareOrderData: true,
   minConfidence: MIN_CONFIDENCE,
   styleGuide: '',
+  monthlyBudget: 0,
 };
 
 export interface EndpointInput {
@@ -65,6 +70,7 @@ export interface AiConfig {
   shareOrderData: boolean;
   minConfidence: number;
   styleGuide: string;
+  monthlyBudget: number;
 }
 
 /** Per-store BYOK model settings. Keys are encrypted and only ever shown masked. */
@@ -75,7 +81,35 @@ export class AiSettingsService {
     private readonly box: SecretBox,
     private readonly audit: AuditService,
     private readonly jobs: JobsService,
-  ) {}
+    health: HealthService,
+  ) {
+    health.budgetProbe = async (storeId) => {
+      const s = await this.spend(storeId);
+      return { budget: s.budget, spent: s.spent };
+    };
+  }
+
+  private readonly spendCache = new Map<string, { at: number; spent: number; budget: number }>();
+
+  /** Spend this calendar month (UTC) against the store's budget. Cached for 30 s. */
+  async spend(storeId: string): Promise<{ spent: number; budget: number; exceeded: boolean }> {
+    const hit = this.spendCache.get(storeId);
+    if (hit && Date.now() - hit.at < 30_000) return { spent: hit.spent, budget: hit.budget, exceeded: hit.budget > 0 && hit.spent >= hit.budget };
+    const { monthlyBudget } = await this.stored(storeId);
+    const now = new Date();
+    const monthStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const row = await this.db.selectFrom('ai_runs').select((eb) => eb.fn.sum<number>('cost').as('c')).where('store_id', '=', storeId).where('created_at', '>=', monthStart).executeTakeFirst();
+    const spent = Math.round(Number(row?.c ?? 0) * 10000) / 10000;
+    this.spendCache.set(storeId, { at: Date.now(), spent, budget: monthlyBudget });
+    return { spent, budget: monthlyBudget, exceeded: monthlyBudget > 0 && spent >= monthlyBudget };
+  }
+
+  /** For on-demand AI actions: a clear error instead of a model call past the budget. */
+  async assertBudget(storeId: string) {
+    if ((await this.spend(storeId)).exceeded) {
+      throw new ApiError(402, 'ai_budget_reached', 'The AI budget for this month is used up. Raise it in Settings → AI, or AI resumes next month.');
+    }
+  }
 
   private async stored(storeId: string): Promise<StoredSettings> {
     const s = await this.db.selectFrom('stores').select('ai_settings').where('id', '=', storeId).executeTakeFirst();
@@ -103,6 +137,7 @@ export class AiSettingsService {
       shareOrderData: s.shareOrderData,
       minConfidence: s.minConfidence,
       styleGuide: s.styleGuide,
+      monthlyBudget: s.monthlyBudget,
     };
   }
 
@@ -121,6 +156,8 @@ export class AiSettingsService {
       shareOrderData: s.shareOrderData,
       minConfidence: s.minConfidence,
       styleGuide: s.styleGuide,
+      monthlyBudget: s.monthlyBudget,
+      spentThisMonth: (await this.spend(storeId)).spent,
       /** Fixed by the product; listed so the console can show what auto-replies may cover. */
       tierAIntents: TIER_A_INTENTS,
       intents: INTENT_NAMES,
@@ -157,6 +194,7 @@ export class AiSettingsService {
       shareOrderData?: boolean;
       minConfidence?: number;
       styleGuide?: string;
+      monthlyBudget?: number;
     },
   ) {
     const cur = await this.stored(storeId);
@@ -178,9 +216,11 @@ export class AiSettingsService {
       ...(dto.shareOrderData !== undefined && { shareOrderData: dto.shareOrderData }),
       ...(dto.minConfidence !== undefined && { minConfidence: dto.minConfidence }),
       ...(dto.styleGuide !== undefined && { styleGuide: dto.styleGuide.slice(0, 4000) }),
+      ...(dto.monthlyBudget !== undefined && { monthlyBudget: Math.max(0, Math.round(dto.monthlyBudget * 100) / 100) }),
     };
     if (next.enabled && !next.main) throw invalid('Configure the main model before enabling AI');
     await this.db.updateTable('stores').set({ ai_settings: JSON.stringify(next), updated_at: new Date() }).where('id', '=', storeId).execute();
+    this.spendCache.delete(storeId);
     // New or different embedding model: vectors made with another model (or none) are useless, rebuild them.
     const embedKey = (e: StoredEndpoint | null) => (e ? `${e.baseUrl}|${e.model}` : '');
     if (next.embedding && embedKey(next.embedding) !== embedKey(cur.embedding)) {

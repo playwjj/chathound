@@ -225,7 +225,8 @@ export class KnowledgeService {
     const a = await this.db.selectFrom('kb_articles').selectAll().where('id', '=', articleId).executeTakeFirst();
     if (!a) return { skipped: 'deleted' };
     const cfg = await this.ai.config(a.store_id);
-    if (!cfg.embedding) {
+    // No embedding model, or the AI budget is used up: keyword search still works.
+    if (!cfg.embedding || (await this.ai.spend(a.store_id)).exceeded) {
       await this.db.updateTable('kb_articles').set({ indexed_at: new Date() }).where('id', '=', articleId).execute();
       return { mode: 'keyword' };
     }
@@ -320,7 +321,7 @@ export class KnowledgeService {
     const model = cfg.embedding?.model;
     const stored = model ? await this.vectors(storeId, model) : new Map<string, { v: Float32Array; norm: number }>();
     const embedded = chunks.filter((c) => stored.has(c.id));
-    if (cfg.embedding && embedded.length) {
+    if (cfg.embedding && embedded.length && !(await this.ai.spend(storeId)).exceeded) {
       try {
         const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)]);
         const qv = vectors[0]!;

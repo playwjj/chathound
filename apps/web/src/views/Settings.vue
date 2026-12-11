@@ -11,6 +11,7 @@ const tabs = computed(() =>
     { key: 'stores', label: t('Stores'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/StoresTab.vue')) },
     { key: 'channels', label: t('Channels'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/ChannelsTab.vue')) },
     { key: 'commerce', label: t('Store connections'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/CommerceTab.vue')) },
+    { key: 'import', label: t('Import history'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/ImportTab.vue')) },
     { key: 'ai', label: t('AI'), perm: 'ai.manage', comp: defineAsyncComponent(() => import('./settings/AiTab.vue')) },
     { key: 'automation', label: t('Automation'), perm: 'automation.manage', comp: defineAsyncComponent(() => import('./settings/AutomationTab.vue')) },
     { key: 'macros', label: t('Canned responses'), perm: 'inbox.read', comp: defineAsyncComponent(() => import('./settings/MacrosTab.vue')) },

@@ -398,6 +398,23 @@ export interface CsatSurveysTable {
   responded_at: Ts | null;
 }
 
+export interface ImportRunsTable {
+  id: string;
+  store_id: string;
+  channel_id: string;
+  format: string;
+  filename: string;
+  file_key: string | null;
+  options: string;
+  /** queued | running | done | failed */
+  status: string;
+  stats: string | null;
+  error: string | null;
+  created_by: string | null;
+  created_at: Ts;
+  finished_at: Ts | null;
+}
+
 export interface DB {
   users: UsersTable;
   roles: RolesTable;
@@ -429,6 +446,7 @@ export interface DB {
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;
   csat_surveys: CsatSurveysTable;
+  import_runs: ImportRunsTable;
 }
 
 import type { Selectable, Updateable } from 'kysely';

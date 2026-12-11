@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { newId } from './ids.js';
@@ -23,6 +23,22 @@ export class FileStore {
     const p = this.path(key);
     await mkdir(dirname(p), { recursive: true });
     await writeFile(p, content);
+    return key;
+  }
+
+  /** Move an uploaded temp file into the store (copy when on another device). */
+  async adopt(prefix: string, name: string, tmpPath: string): Promise<string> {
+    const now = new Date();
+    const safe = name.replace(/[^A-Za-z0-9._-]/g, '_').slice(-80) || 'file';
+    const key = `${prefix}/${now.getUTCFullYear()}/${String(now.getUTCMonth() + 1).padStart(2, '0')}/${newId()}-${safe}`;
+    const p = this.path(key);
+    await mkdir(dirname(p), { recursive: true });
+    try {
+      await rename(tmpPath, p);
+    } catch {
+      await copyFile(tmpPath, p);
+      await unlink(tmpPath).catch(() => {});
+    }
     return key;
   }
 

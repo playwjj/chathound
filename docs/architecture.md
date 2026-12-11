@@ -76,6 +76,16 @@ docker compose exec api node dist/cli.js unlock <username>           # 清除登
 - **按订单金额分流**：自动化规则条件「最近订单金额不低于 X」（按订单自身币种比较）。
 - **AI 改写**：回复框「AI 改写」——更亲切 / 更正式 / 更简短 / 修正拼写语法，可撤销；只改措辞，不加事实与承诺；记入 AiRun（purpose = rewrite）。
 
+## 历史会话导入（v1.x）
+
+设置 → 导入历史会话。格式：
+
+- **MBOX**（Gmail Takeout、Thunderbird、Apple Mail）：按 In-Reply-To / References 归并线程；从「你方邮箱」（渠道客服地址 + 填写的地址）发出的算客服回复，其余算顾客来信；你方地址之间的内部邮件跳过；可导入附件。流式读取，支持 GB 级文件。
+- **CSV**：一行一条消息，列 `conversation_id, message_id, created_at, direction(in/out), customer_email, customer_name, author, subject, body, status, tags`；必填前五个与 body。
+- **JSON / NDJSON**：`{"conversations":[{id, subject, status, tags, customer:{email,name}, messages:[{id, createdAt, direction, author, body}]}]}`，或每行一个会话。
+
+导入的会话保留原始时间，默认已解决（CSV/JSON 可带状态），打标签（默认 `imported`）；不触发 AI、自动化、邮件、Webhook、SLA、满意度调查。按原消息 ID 去重，重复导入安全；导入后顾客回复旧邮件会接回原会话。Help Scout / Gorgias 的原生导出需先转成 CSV/JSON（尚未用真实导出样本验证自动识别）。
+
 ## 出站 Webhook
 
 设置 → Webhook 配置地址与订阅事件：`conversation.created`、`conversation.status_changed`、`message.created`（仅顾客可见消息，不含内部备注）、`ai.auto_replied`、`ai.handoff`、`conversation.sla_breached`。每次投递为 JSON POST：

@@ -609,6 +609,29 @@ export class ConversationsService {
     if (clean.length) await trx.insertInto('conversation_tags').values(clean.map((tag) => ({ conversation_id: id, tag }))).execute();
   }
 
+  /** The same change on many conversations (inbox multi-select). Each goes through update(): audited, events, webhooks. */
+  async bulk(actor: Actor, ids: string[], dto: { status?: ConversationStatus; assigneeId?: string | null; priority?: string; addTags?: string[] }) {
+    const unique = [...new Set(ids)];
+    const results: Array<{ id: string; ok: boolean; error?: string }> = [];
+    for (const id of unique) {
+      try {
+        const patch: Parameters<ConversationsService['update']>[2] = {};
+        if (dto.status) patch.status = dto.status;
+        if (dto.assigneeId !== undefined) patch.assigneeId = dto.assigneeId;
+        if (dto.priority) patch.priority = dto.priority;
+        if (dto.addTags?.length) {
+          const cur = await this.db.selectFrom('conversation_tags').select('tag').where('conversation_id', '=', id).execute();
+          patch.tags = [...cur.map((t) => t.tag), ...dto.addTags];
+        }
+        await this.update(actor, id, patch);
+        results.push({ id, ok: true });
+      } catch (e) {
+        results.push({ id, ok: false, error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    return { updated: results.filter((r) => r.ok).length, failed: results.filter((r) => !r.ok).length, results };
+  }
+
   async addTags(id: string, tags: string[]) {
     const clean = [...new Set(tags.map((t) => t.trim().toLowerCase().slice(0, 64)).filter(Boolean))];
     if (!clean.length) return;

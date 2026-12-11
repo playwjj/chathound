@@ -5,6 +5,7 @@ import * as m0002 from './migrations/0002_two_factor_imap.js';
 import * as m0003 from './migrations/0003_csat.js';
 import * as m0004 from './migrations/0004_sla.js';
 import * as m0005 from './migrations/0005_imports.js';
+import * as m0006 from './migrations/0006_availability.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -13,6 +14,7 @@ const migrations: Record<string, Migration> = {
   '0003_csat': m0003,
   '0004_sla': m0004,
   '0005_imports': m0005,
+  '0006_availability': m0006,
 };
 
 class StaticProvider implements MigrationProvider {

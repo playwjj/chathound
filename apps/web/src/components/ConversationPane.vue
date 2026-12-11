@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { ArrowLeft, MagicStick, Paperclip, Promotion, Document, Check } from '@element-plus/icons-vue';
 import { api, errorText } from '../api';
+import { useRouter } from 'vue-router';
 import { can, session } from '../session';
 import { t, locale } from '../i18n';
 import { dateTime, timeAgo, initials, hue } from '../format';
@@ -10,6 +11,7 @@ import ContactPanel from './ContactPanel.vue';
 import AiRunDrawer from './AiRunDrawer.vue';
 
 const props = defineProps<{ id: string; live: number }>();
+const router = useRouter();
 const emit = defineEmits<{ changed: []; back: [] }>();
 
 interface Message {
@@ -45,6 +47,23 @@ const translations = ref<Record<string, string>>({});
 const summary = ref('');
 const runId = ref<string | null>(null);
 const rewriting = ref(false);
+const mergeOpen = ref(false);
+const mergeCandidates = ref<any[]>([]);
+async function openMerge() {
+  const r = await api.get('/conversations', { customerId: conv.value.customer.id, pageSize: 50 });
+  mergeCandidates.value = r.data.filter((x: any) => x.id !== props.id);
+  mergeOpen.value = true;
+}
+async function mergeInto(targetId: string) {
+  try {
+    await api.post(`/conversations/${targetId}/merge`, { sourceId: props.id });
+    mergeOpen.value = false;
+    emit('changed');
+    router.push(`/inbox/${targetId}`);
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
 const beforeRewrite = ref<string | null>(null);
 const showHtml = ref<Record<string, boolean>>({});
 
@@ -62,6 +81,12 @@ async function scrollDown() {
   if (timeline.value) timeline.value.scrollTop = timeline.value.scrollHeight;
 }
 
+function onCompose(e: Event) {
+  mode.value = (e as CustomEvent<'reply' | 'note'>).detail;
+  void nextTick(() => (document.querySelector('.composer textarea') as HTMLTextAreaElement | null)?.focus());
+}
+onMounted(() => window.addEventListener('chd:compose', onCompose));
+onBeforeUnmount(() => window.removeEventListener('chd:compose', onCompose));
 onMounted(async () => {
   await load();
   agents.value = await api.get('/users/directory');
@@ -231,7 +256,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
         <el-select v-if="can('inbox.manage')" :model-value="conv.assignee?.id ?? ''" size="small" style="width: 150px" :placeholder="t('Assign')" clearable @update:model-value="patch({ assigneeId: $event || null })">
           <el-option v-for="a in agents" :key="a.id" :label="a.displayName" :value="a.id" />
         </el-select>
-        <el-dropdown v-if="can('inbox.manage')" split-button size="small" :type="conv.status === 'resolved' ? 'default' : 'success'" @click="patch({ status: conv.status === 'resolved' ? 'open' : 'resolved' })" @command="(c: string) => (c.startsWith('snooze:') ? patch({ status: 'snoozed', snoozedUntil: snoozeUntil(Number(c.slice(7))) }) : patch({ status: c }))">
+        <el-dropdown v-if="can('inbox.manage')" split-button size="small" :type="conv.status === 'resolved' ? 'default' : 'success'" @click="patch({ status: conv.status === 'resolved' ? 'open' : 'resolved' })" @command="(c: string) => (c === 'merge' ? openMerge() : c.startsWith('snooze:') ? patch({ status: 'snoozed', snoozedUntil: snoozeUntil(Number(c.slice(7))) }) : patch({ status: c }))">
           {{ conv.status === 'resolved' ? t('Reopen') : t('Resolve') }}
           <template #dropdown>
             <el-dropdown-menu>
@@ -239,6 +264,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
               <el-dropdown-item command="snooze:1" divided>{{ t('Snooze 1 hour') }}</el-dropdown-item>
               <el-dropdown-item command="snooze:24">{{ t('Snooze until tomorrow') }}</el-dropdown-item>
               <el-dropdown-item command="snooze:168">{{ t('Snooze 1 week') }}</el-dropdown-item>
+              <el-dropdown-item command="merge" divided>{{ t('Merge into another conversation…') }}</el-dropdown-item>
             </el-dropdown-menu>
           </template>
         </el-dropdown>
@@ -348,6 +374,13 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
     </div>
     <ContactPanel :conversation="conv" @changed="load(false); emit('changed')" />
     <AiRunDrawer :id="runId" @close="runId = null" />
+    <el-dialog v-model="mergeOpen" :title="t('Merge into another conversation…')" width="460px">
+      <p class="muted small">{{ t('This conversation\'s messages move into the one you pick; this one is removed. Only conversations of the same customer can be merged.') }}</p>
+      <div v-if="!mergeCandidates.length" class="muted">{{ t('No other conversations with this customer.') }}</div>
+      <div v-for="m in mergeCandidates" :key="m.id" class="merge-row" @click="mergeInto(m.id)">
+        <span class="grow ellipsis">#{{ m.number }} {{ m.subject }}</span><span class="pill">{{ t(`status.${m.status}`) }}</span>
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -371,6 +404,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
 .meta { display: flex; gap: 10px; color: var(--ch-muted); margin-top: 4px; align-items: center; flex-wrap: wrap; }
 .meta a { cursor: pointer; }
 .failed { color: #e5484d; }
+.merge-row { display: flex; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; }
 .sla-late { color: #e5484d; font-weight: 600; }
 .translation { border-top: 1px dashed var(--ch-border); margin-top: 6px; padding-top: 6px; opacity: 0.9; }
 .html { width: 100%; min-height: 240px; border: 1px solid var(--ch-border); border-radius: 6px; margin-top: 6px; background: #fff; }

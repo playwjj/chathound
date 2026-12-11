@@ -6,6 +6,7 @@ import { session, can, logout, setStore } from '../session';
 import { t, setLocale, LOCALES, locale } from '../i18n';
 import { themeMode, setTheme } from '../theme';
 import { initials, hue } from '../format';
+import { api } from '../api';
 
 const router = useRouter();
 const route = useRoute();
@@ -25,8 +26,12 @@ async function signOut() {
   await logout();
   router.push('/login');
 }
+async function setAvailability(v: 'online' | 'away') {
+  session.me = await api.patch('/auth/me', { availability: v });
+}
 function onCommand(cmd: string) {
-  if (cmd === 'logout') void signOut();
+  if (cmd === 'online' || cmd === 'away') void setAvailability(cmd);
+  else if (cmd === 'logout') void signOut();
   else if (cmd === 'profile') router.push('/profile');
   else if (cmd.startsWith('lang:')) setLocale(cmd.slice(5));
 }
@@ -53,10 +58,14 @@ function onCommand(cmd: string) {
         <el-icon :size="18"><Moon v-if="themeMode !== 'dark'" /><Sunny v-else /></el-icon>
       </button>
       <el-dropdown trigger="click" placement="right-end" @command="onCommand">
-        <div class="me avatar" :style="{ background: hue(session.me?.username ?? '') }">{{ initials(session.me?.displayName) }}</div>
+        <div class="me avatar" :style="{ background: hue(session.me?.username ?? '') }" :title="session.me?.availability === 'away' ? t('Away') : t('Online')">
+          {{ initials(session.me?.displayName) }}<span class="dot" :class="session.me?.availability === 'away' ? 'away' : 'online'" />
+        </div>
         <template #dropdown>
           <el-dropdown-menu>
             <el-dropdown-item disabled>{{ session.me?.displayName }}</el-dropdown-item>
+            <el-dropdown-item command="online" divided :disabled="session.me?.availability !== 'away'">● {{ t('Online') }}</el-dropdown-item>
+            <el-dropdown-item command="away" :disabled="session.me?.availability === 'away'">○ {{ t('Away (no auto-assigned conversations)') }}</el-dropdown-item>
             <el-dropdown-item command="profile" divided>{{ t('Profile') }}</el-dropdown-item>
             <el-dropdown-item v-for="l in LOCALES" :key="l.code" :command="`lang:${l.code}`" :disabled="locale === l.code">{{ l.label }}</el-dropdown-item>
             <el-dropdown-item command="logout" divided>{{ t('Sign out') }}</el-dropdown-item>
@@ -82,7 +91,10 @@ function onCommand(cmd: string) {
 .rail-item { width: 60px; padding: 8px 0; border-radius: 8px; color: var(--ch-rail-text); text-decoration: none; display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10px; background: none; border: 0; cursor: pointer; text-align: center; line-height: 1.2; }
 .rail-item:hover { color: #fff; background: rgba(255, 255, 255, 0.06); }
 .rail-item.active { color: #fff; background: rgba(255, 255, 255, 0.12); }
-.me { cursor: pointer; margin-top: 8px; }
+.me { cursor: pointer; margin-top: 8px; position: relative; }
+.dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--ch-rail); }
+.dot.online { background: #22c55e; }
+.dot.away { background: #9ca3af; }
 .main { flex: 1; min-width: 0; position: relative; height: 100%; }
 .store { width: 36px; height: 28px; border-radius: 6px; border: 1px solid #374151; color: #e5e7eb; font-size: 11px; display: flex; align-items: center; justify-content: center; cursor: pointer; margin-bottom: 8px; }
 @media (max-width: 720px) {

@@ -219,7 +219,7 @@ export class AuthService {
     const { twoFactor } = await this.settings.get();
     const user = await this.db
       .selectFrom('users')
-      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password', 'totp_secret'])
+      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password', 'totp_secret', 'availability'])
       .where('id', '=', actor.id)
       .executeTakeFirstOrThrow();
     return {
@@ -230,12 +230,13 @@ export class AuthService {
       email: user.email,
       language: user.language,
       mustChangePassword: toBool(user.must_change_password),
+      availability: user.availability,
       twoFactor: { policy: twoFactor, enabled: !!user.totp_secret, setupRequired: !user.totp_secret && twoFactor === 'required' },
       permissions: actor.permissions,
     };
   }
 
-  async updateProfile(actor: Actor, patch: { displayName?: string; email?: string | null; language?: string }) {
+  async updateProfile(actor: Actor, patch: { displayName?: string; email?: string | null; language?: string; availability?: string }) {
     if (actor.kind !== 'user') throw new ApiError(HttpStatus.FORBIDDEN, 'forbidden', 'Only users have a profile');
     await this.db
       .updateTable('users')
@@ -243,6 +244,7 @@ export class AuthService {
         ...(patch.displayName !== undefined && { display_name: patch.displayName }),
         ...(patch.email !== undefined && { email: patch.email }),
         ...(patch.language !== undefined && { language: patch.language }),
+        ...(patch.availability !== undefined && { availability: patch.availability }),
         updated_at: new Date(),
       })
       .where('id', '=', actor.id)

@@ -15,6 +15,8 @@ import { JobsService } from '../jobs/jobs.js';
 import { EventBus } from '../events/event-bus.js';
 import { EmailService } from '../email/email.service.js';
 import { SlaService } from './sla.service.js';
+import { AssignmentService } from './assignment.service.js';
+import { MaintenanceService } from '../maintenance/maintenance.service.js';
 import { isOpen, DEFAULT_AUTO_REPLY, type AutoReplySettings, type BusinessHours } from '../stores/business-hours.js';
 import { AutomationService, type RuleFacts } from './automation.service.js';
 
@@ -56,6 +58,8 @@ export class PipelineService implements OnApplicationShutdown {
     private readonly bus: EventBus,
     private readonly email: EmailService,
     private readonly sla: SlaService,
+    private readonly maintenance: MaintenanceService,
+    private readonly assignment: AssignmentService,
   ) {
     jobs.register({ type: 'conversation.inbound', maxAttempts: 2, run: (ctx) => this.process(ctx.job.payload.conversationId, ctx.job.payload.messageId, ctx.job.payload.created === true) });
     jobs.register({ type: 'ai.draft', maxAttempts: 1, run: (ctx) => this.draftOnDemand(ctx.job.payload.conversationId, ctx.job.payload.instruction) });
@@ -69,6 +73,7 @@ export class PipelineService implements OnApplicationShutdown {
       this.conversations.unsnoozeDue().catch((e) => this.logger.warn(String(e)));
       this.sla.checkDue().catch((e) => this.logger.warn(String(e)));
       if (this.tick % 2 === 0) this.email.scheduleImapPolls().catch((e) => this.logger.warn(String(e)));
+      if (this.tick % 60 === 1) this.maintenance.run().catch((e) => this.logger.warn(String(e)));
       if (this.tick % 15 === 0) this.commerce.scheduleSyncs().catch((e) => this.logger.warn(String(e)));
     }, 60_000);
     this.timer.unref();
@@ -148,6 +153,20 @@ export class PipelineService implements OnApplicationShutdown {
       if (a.status) await this.conversations.update(actor, conversationId, { status: a.status });
       if (a.disableAi) disableAi = true;
       await this.conversations.event(conversationId, `Rule "${r.name}" applied`);
+    }
+
+    // Auto-assignment for new conversations nobody (no rule) has taken.
+    const autoCfg: AutoReplySettings = { ...DEFAULT_AUTO_REPLY, ...parseJson<Partial<AutoReplySettings>>(store.auto_reply, {}) };
+    if (created && autoCfg.autoAssign?.enabled) {
+      const fresh = await this.db.selectFrom('conversations').select('assignee_id').where('id', '=', conversationId).executeTakeFirst();
+      if (fresh && !fresh.assignee_id) {
+        const agent = await this.assignment.pick();
+        if (agent) {
+          await this.conversations.systemUpdate(conversationId, { assignee_id: agent });
+          const name = (await this.db.selectFrom('users').select('display_name').where('id', '=', agent).executeTakeFirst())?.display_name;
+          await this.conversations.event(conversationId, `Auto-assigned to ${name ?? 'an agent'}`);
+        }
+      }
     }
 
     // Store auto-replies (not AI).

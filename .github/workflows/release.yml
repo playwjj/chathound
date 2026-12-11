@@ -45,6 +45,8 @@ jobs:
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
       # GitHub renames dotfiles in release assets; the README downloads env.example.
       - run: cp .env.example env.example
       - name: GitHub release

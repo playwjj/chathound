@@ -18,6 +18,8 @@ export interface UsersTable {
   totp_pending_secret: Generated<string | null>;
   totp_enabled_at: Generated<Ts | null>;
   totp_last_step: Generated<number | null>;
+  availability: Generated<string>;
+  last_assigned_at: Generated<Ts | null>;
   created_at: Ts;
   updated_at: Ts;
 }

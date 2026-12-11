@@ -20,6 +20,8 @@ export interface AutoReplySettings {
    * tag sla-breached, flag for humans, and optionally raise priority / reassign.
    */
   sla: { enabled: boolean; minutes: number; priority: 'high' | 'urgent' | null; assignTo: string | null };
+  /** New conversations go to the online agent with the fewest open conversations (ties: longest since last assignment). */
+  autoAssign: { enabled: boolean };
 }
 
 export const DEFAULT_AUTO_REPLY: AutoReplySettings = {
@@ -27,6 +29,7 @@ export const DEFAULT_AUTO_REPLY: AutoReplySettings = {
   outsideHours: { enabled: false, text: 'Thanks for your message. We are currently closed and will reply when we are back.' },
   csat: { enabled: false, delayMinutes: 10, text: 'How did we do? Please rate your conversation with us — it takes one click.' },
   sla: { enabled: false, minutes: 60, priority: 'high', assignTo: null },
+  autoAssign: { enabled: false },
 };
 
 /**

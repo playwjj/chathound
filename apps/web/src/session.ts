@@ -7,6 +7,7 @@ export interface Me {
   displayName: string;
   email: string | null;
   language: string;
+  availability: 'online' | 'away';
   mustChangePassword: boolean;
   twoFactor: { policy: 'off' | 'optional' | 'required'; enabled: boolean; setupRequired: boolean };
   permissions: string[];
@@ -18,7 +19,7 @@ export interface Store {
   timezone: string;
   defaultLanguage: string;
   businessHours: { enabled: boolean; days: Record<string, Array<{ start: string; end: string }>> };
-  autoReply: { acknowledge: { enabled: boolean; text: string }; outsideHours: { enabled: boolean; text: string }; csat: { enabled: boolean; delayMinutes: number; text: string }; sla: { enabled: boolean; minutes: number; priority: 'high' | 'urgent' | null; assignTo: string | null } };
+  autoReply: { acknowledge: { enabled: boolean; text: string }; outsideHours: { enabled: boolean; text: string }; csat: { enabled: boolean; delayMinutes: number; text: string }; sla: { enabled: boolean; minutes: number; priority: 'high' | 'urgent' | null; assignTo: string | null }; autoAssign: { enabled: boolean } };
 }
 
 export const session = reactive<{ me: Me | null; loaded: boolean; stores: Store[]; storeId: string }>({

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh, CircleCheck, Warning, Link } from '@element-plus/icons-vue';
 import { api, errorText } from '../api';
 import { can } from '../session';
@@ -19,6 +19,33 @@ const csat = ref<Array<{ status: string; rating: number | null; comment: string 
 const tagInput = ref('');
 const note = ref('');
 const open = ref(['conv', 'orders', 'contact']);
+const merging = ref(false);
+const mergeQ = ref('');
+const mergeHits = ref<any[]>([]);
+async function searchMerge() {
+  const r = await api.get('/customers', { storeId: props.conversation.storeId, q: mergeQ.value || undefined, pageSize: 10 });
+  mergeHits.value = r.data.filter((x: any) => x.id !== customer.value.id);
+}
+async function mergeInto(target: any) {
+  try {
+    await ElMessageBox.confirm(
+      t('Merge {source} into {target}? Conversations, orders and contact details move to {target}; this cannot be undone.', {
+        source: customer.value.name || customer.value.email || t('Visitor'),
+        target: target.name || target.email,
+      }),
+      { type: 'warning' },
+    );
+  } catch {
+    return;
+  }
+  try {
+    await api.post(`/customers/${target.id}/merge`, { sourceId: customer.value.id });
+    merging.value = false;
+    emit('changed');
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
 
 async function load() {
   customer.value = await api.get(`/customers/${props.conversation.customer.id}`);
@@ -144,9 +171,18 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
           <div class="kv"><span>{{ t('Phone') }}</span><span>{{ customer.phone || '—' }}</span></div>
           <div class="kv"><span>{{ t('Customer since') }}</span><span>{{ dateTime(customer.createdAt) }}</span></div>
           <el-input v-model="note" type="textarea" :rows="3" :placeholder="t('Notes about this customer')" :disabled="!can('customers.write')" @blur="saveNote" />
+          <el-button v-if="can('customers.write')" size="small" text style="margin-top: 6px" @click="merging = true; searchMerge()">{{ t('Merge this customer into…') }}</el-button>
         </el-collapse-item>
       </el-collapse>
     </template>
+    <el-dialog v-model="merging" :title="t('Merge this customer into…')" width="460px" append-to-body>
+      <p class="muted small">{{ t('Use this when the same person wrote from the chat and by email. Pick the customer to keep.') }}</p>
+      <el-input v-model="mergeQ" :placeholder="t('Name, email or phone')" clearable @input="searchMerge" />
+      <div v-for="h in mergeHits" :key="h.id" class="hit row" @click="mergeInto(h)">
+        <span class="grow ellipsis">{{ h.name || t('Visitor') }} <span class="muted">{{ h.email }}</span></span>
+        <el-button size="small" text type="primary">{{ t('Merge') }}</el-button>
+      </div>
+    </el-dialog>
   </aside>
 </template>
 
@@ -161,6 +197,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
 .tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
 .order { border: 1px solid var(--ch-border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .lines { margin: 4px 0; padding-left: 16px; }
+.hit { padding: 8px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; }
 .hist { padding: 6px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; font-size: 13px; }
 :deep(.el-collapse-item__header) { background: transparent; font-weight: 600; }
 :deep(.el-collapse-item__wrap) { background: transparent; }

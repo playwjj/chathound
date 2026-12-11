@@ -110,8 +110,8 @@ export class AccountsService {
 
   /** Agents who can be assigned conversations (active users), for pickers and @mentions. */
   async directory() {
-    const users = await this.db.selectFrom('users').select(['id', 'username', 'display_name']).where('is_active', '=', 1).orderBy('display_name').execute();
-    return users.map((u) => ({ id: u.id, username: u.username, displayName: u.display_name }));
+    const users = await this.db.selectFrom('users').select(['id', 'username', 'display_name', 'availability']).where('is_active', '=', 1).orderBy('display_name').execute();
+    return users.map((u) => ({ id: u.id, username: u.username, displayName: u.display_name, availability: u.availability }));
   }
 
   async createUser(

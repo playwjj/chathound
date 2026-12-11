@@ -79,6 +79,8 @@ function toggleDay(d: string, on: boolean) {
       <el-checkbox v-model="form.autoReply.outsideHours.enabled">{{ t('Reply outside business hours') }}</el-checkbox>
       <el-input v-if="form.autoReply.outsideHours.enabled" v-model="form.autoReply.outsideHours.text" type="textarea" :rows="2" style="margin-top: 6px" />
       <p class="muted small">{{ t('Variables:') }} <code>{{ VARS }}</code></p>
+      <h3>{{ t('Assignment') }}</h3>
+      <el-checkbox v-model="form.autoReply.autoAssign.enabled">{{ t('Assign new conversations automatically to online agents (fewest open conversations first)') }}</el-checkbox>
       <h3>{{ t('Reply time target (SLA)') }}</h3>
       <el-checkbox v-model="form.autoReply.sla.enabled">{{ t('Escalate conversations nobody answered in time') }}</el-checkbox>
       <template v-if="form.autoReply.sla.enabled">

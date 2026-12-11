@@ -2,8 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Search } from '@element-plus/icons-vue';
-import { api, type Page } from '../api';
-import { session } from '../session';
+import { api, errorText, type Page } from '../api';
+import { ElMessage } from 'element-plus';
+import { can, session } from '../session';
 import { t } from '../i18n';
 import { timeAgo, initials, hue } from '../format';
 import ConversationPane from '../components/ConversationPane.vue';
@@ -62,6 +63,79 @@ async function load(reset = true) {
   counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
 }
 
+// ---- multi-select and bulk actions
+const selected = ref<string[]>([]);
+const agents = ref<Array<{ id: string; displayName: string }>>([]);
+const bulkTag = ref('');
+function toggle(id: string) {
+  selected.value = selected.value.includes(id) ? selected.value.filter((x) => x !== id) : [...selected.value, id];
+}
+function selectAll() {
+  selected.value = selected.value.length === list.value.length ? [] : list.value.map((c) => c.id);
+}
+async function bulk(body: Record<string, unknown>) {
+  try {
+    const r = await api.post<{ updated: number; failed: number }>('/conversations/bulk', { ids: selected.value, ...body });
+    ElMessage.success(t('{n} conversations updated', { n: r.updated }) + (r.failed ? ` · ${t('{n} failed', { n: r.failed })}` : ''));
+    selected.value = [];
+    bulkTag.value = '';
+    await load();
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+
+// ---- keyboard shortcuts (not while typing)
+const showKeys = ref(false);
+const searchInput = ref<{ focus: () => void } | null>(null);
+function step(d: number) {
+  if (!list.value.length) return;
+  const i = list.value.findIndex((c) => c.id === selectedId.value);
+  const next = list.value[Math.max(0, Math.min(list.value.length - 1, i < 0 ? 0 : i + d))];
+  if (next) open(next.id);
+}
+async function quick(body: Record<string, unknown>) {
+  if (!selectedId.value || !can('inbox.manage')) return;
+  try {
+    await api.patch(`/conversations/${selectedId.value}`, body);
+    await load();
+    liveTick.value++;
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+function onKey(e: KeyboardEvent) {
+  const el = e.target as HTMLElement | null;
+  if (e.metaKey || e.ctrlKey || e.altKey || (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)))) return;
+  const actions: Record<string, () => void> = {
+    j: () => step(1),
+    k: () => step(-1),
+    e: () => void quick({ status: 'resolved' }).then(() => step(0)),
+    o: () => void quick({ status: 'open' }),
+    a: () => void quick({ assigneeId: session.me?.id }),
+    r: () => window.dispatchEvent(new CustomEvent('chd:compose', { detail: 'reply' })),
+    n: () => window.dispatchEvent(new CustomEvent('chd:compose', { detail: 'note' })),
+    '/': () => searchInput.value?.focus(),
+    '?': () => (showKeys.value = !showKeys.value),
+  };
+  const fn = actions[e.key];
+  if (fn) {
+    e.preventDefault();
+    fn();
+  }
+}
+const KEYS: Array<[string, string]> = [
+  ['j / k', 'Next / previous conversation'],
+  ['e', 'Resolve'],
+  ['o', 'Reopen'],
+  ['a', 'Assign to me'],
+  ['r', 'Reply'],
+  ['n', 'Private note'],
+  ['/', 'Search'],
+  ['⌘/Ctrl + Enter', 'Send'],
+  ['?', 'Show shortcuts'],
+];
+
 function more() {
   page.value++;
   void load(false);
@@ -114,9 +188,14 @@ function connect() {
 onMounted(() => {
   void load();
   connect();
+  window.addEventListener('keydown', onKey);
+  void api.get('/users/directory').then((a) => (agents.value = a));
   if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => {});
 });
-onBeforeUnmount(() => es?.close());
+onBeforeUnmount(() => {
+  es?.close();
+  window.removeEventListener('keydown', onKey);
+});
 
 function onChanged() {
   void load();
@@ -164,11 +243,38 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
 
     <section class="list">
       <div class="list-head">
-        <el-input v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, #number')" clearable />
+        <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, #number')" clearable />
+      </div>
+      <div v-if="selected.length" class="bulk">
+        <div class="row">
+          <el-checkbox :model-value="selected.length === list.length" :indeterminate="selected.length < list.length" @change="selectAll" />
+          <b class="grow">{{ t('{n} selected', { n: selected.length }) }}</b>
+          <el-button text size="small" @click="selected = []">{{ t('Clear') }}</el-button>
+        </div>
+        <div class="row wrap">
+          <el-button size="small" type="success" @click="bulk({ status: 'resolved' })">{{ t('Resolve') }}</el-button>
+          <el-dropdown size="small" trigger="click" @command="(s: string) => bulk({ status: s })">
+            <el-button size="small">{{ t('Status') }}</el-button>
+            <template #dropdown><el-dropdown-menu><el-dropdown-item v-for="st in ['open', 'pending', 'snoozed']" :key="st" :command="st">{{ t(`status.${st}`) }}</el-dropdown-item></el-dropdown-menu></template>
+          </el-dropdown>
+          <el-dropdown size="small" trigger="click" @command="(a: string) => bulk({ assigneeId: a === '-' ? null : a })">
+            <el-button size="small">{{ t('Assign') }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="a in agents" :key="a.id" :command="a.id">{{ a.displayName }}</el-dropdown-item>
+                <el-dropdown-item command="-" divided>{{ t('Unassign') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-input v-model="bulkTag" size="small" :placeholder="t('+ tag')" style="width: 90px" @keydown.enter="bulkTag.trim() && bulk({ addTags: [bulkTag.trim()] })" />
+        </div>
       </div>
       <div v-loading="loading && !list.length" class="items">
-        <div v-for="c in list" :key="c.id" class="item" :class="{ on: c.id === selectedId }" @click="open(c.id)">
-          <div class="avatar" :style="{ background: hue(c.customer.email ?? c.customer.id) }">{{ initials(c.customer.name ?? c.customer.email) }}</div>
+        <div v-for="c in list" :key="c.id" class="item" :class="{ on: c.id === selectedId, picked: selected.includes(c.id) }" @click="open(c.id)">
+          <div class="pick" @click.stop="can('inbox.manage') && toggle(c.id)">
+            <div class="avatar" :style="{ background: hue(c.customer.email ?? c.customer.id) }">{{ initials(c.customer.name ?? c.customer.email) }}</div>
+            <el-checkbox v-if="can('inbox.manage')" class="check" :model-value="selected.includes(c.id)" />
+          </div>
           <div class="grow">
             <div class="row">
               <span class="name ellipsis grow">{{ c.customer.name || c.customer.email || t('Visitor') }}</span>
@@ -182,7 +288,7 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
               <span class="pill">{{ c.channelKind === 'email' ? t('Email') : t('Chat') }}</span>
               <span v-if="c.aiTier" class="pill" :class="tierClass(c.aiTier)" :title="c.intent ?? ''">{{ c.intent ? t(`intent.${c.intent}`) : '' }} · {{ c.aiTier }}</span>
               <span v-if="c.needsHuman" class="pill c">{{ t('Needs human') }}</span>
-              <span v-if="c.sla.breached" class="pill c">{{ t('SLA overdue') }}</span>
+              <span v-if="c.sla.breached || (c.sla.dueAt && new Date(c.sla.dueAt).getTime() <= nowTick)" class="pill c">{{ t('SLA overdue') }}</span>
               <span v-else-if="c.sla.dueAt" class="pill" :class="{ c: dueSoon(c.sla.dueAt) }" :title="t('Reply due')">⏱ {{ dueIn(c.sla.dueAt) }}</span>
               <span v-if="c.priority === 'high' || c.priority === 'urgent'" class="pill c">{{ t(`priority.${c.priority}`) }}</span>
               <span v-for="tag in c.tags.slice(0, 2)" :key="tag" class="pill" @click.stop="filter.tag = tag">#{{ tag }}</span>
@@ -199,9 +305,14 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
     <section class="pane">
       <ConversationPane v-if="selectedId" :id="selectedId" :key="`${selectedId}-${paneKey}`" :live="liveTick" @changed="onChanged" @back="router.push('/inbox')" />
       <div v-else class="empty-pane">
-        <el-empty :description="t('Select a conversation')" />
+        <el-empty :description="t('Select a conversation')">
+          <span class="muted small">{{ t('Press ? for keyboard shortcuts') }}</span>
+        </el-empty>
       </div>
     </section>
+    <el-dialog v-model="showKeys" :title="t('Keyboard shortcuts')" width="380px">
+      <div v-for="[k, label] in KEYS" :key="k" class="key-row"><kbd>{{ k }}</kbd><span>{{ t(label) }}</span></div>
+    </el-dialog>
   </div>
 </template>
 
@@ -225,6 +336,14 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
 .preview { font-size: 12px; margin-top: 2px; }
 .meta { margin-top: 6px; gap: 4px; flex-wrap: wrap; }
 .more { text-align: center; padding: 8px; }
+.bulk { padding: 8px 12px; border-bottom: 1px solid var(--ch-border); background: var(--ch-brand-soft); display: flex; flex-direction: column; gap: 6px; }
+.wrap { flex-wrap: wrap; }
+.pick { position: relative; width: 32px; height: 32px; flex-shrink: 0; }
+.pick .check { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: var(--ch-surface); border-radius: 50%; height: 32px; }
+.item:hover .pick .check, .item.picked .pick .check { display: flex; }
+.item.picked { background: var(--ch-brand-soft); }
+.key-row { display: flex; gap: 12px; align-items: center; padding: 5px 0; }
+kbd { min-width: 110px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; background: var(--ch-surface-2); border: 1px solid var(--ch-border); border-radius: 4px; padding: 2px 6px; }
 .pane { flex: 1; min-width: 0; display: flex; }
 .empty-pane { flex: 1; display: flex; align-items: center; justify-content: center; }
 @media (max-width: 1100px) {

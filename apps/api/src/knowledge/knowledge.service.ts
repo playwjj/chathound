@@ -76,16 +76,11 @@ export function tokens(text: string): string[] {
 
 const STOP = new Set(['the', 'and', 'for', 'you', 'your', 'are', 'can', 'what', 'how', 'is', 'do', 'does', 'my', 'me', 'to', 'of', 'in', 'on', 'it', 'a', 'an', 'or', 'be', 'with', 'this', 'that', 'we', 'our', 'i', 'have', 'has', 'when', 'will']);
 
-function cosine(a: number[], b: number[]): number {
+function cosineCached(q: number[], qNorm: number, d: { v: Float32Array; norm: number }): number {
   let dot = 0;
-  let na = 0;
-  let nb = 0;
-  for (let i = 0; i < a.length && i < b.length; i++) {
-    dot += a[i]! * b[i]!;
-    na += a[i]! * a[i]!;
-    nb += b[i]! * b[i]!;
-  }
-  return na && nb ? dot / Math.sqrt(na * nb) : 0;
+  const n = Math.min(q.length, d.v.length);
+  for (let i = 0; i < n; i++) dot += q[i]! * d.v[i]!;
+  return qNorm && d.norm ? dot / (qNorm * d.norm) : 0;
 }
 
 /**
@@ -291,7 +286,7 @@ export class KnowledgeService {
     let q = this.db
       .selectFrom('kb_chunks')
       .innerJoin('kb_articles', 'kb_articles.id', 'kb_chunks.article_id')
-      .select(['kb_chunks.id', 'kb_chunks.article_id', 'kb_chunks.content', 'kb_chunks.embedding', 'kb_chunks.embedding_model', 'kb_articles.title', 'kb_articles.source'])
+      .select(['kb_chunks.id', 'kb_chunks.article_id', 'kb_chunks.content', 'kb_chunks.embedding_model', 'kb_articles.title', 'kb_articles.source'])
       .where('kb_chunks.store_id', '=', storeId)
       .where('kb_articles.is_active', '=', 1);
     if (opts.source) q = q.where('kb_articles.source', '=', opts.source);
@@ -323,15 +318,17 @@ export class KnowledgeService {
       return scored.map((x) => ({ c: x.c, s: best ? x.s / best : 0 }));
     };
     const model = cfg.embedding?.model;
-    const embedded = model ? chunks.filter((c) => c.embedding && c.embedding_model === model) : [];
+    const stored = model ? await this.vectors(storeId, model) : new Map<string, { v: Float32Array; norm: number }>();
+    const embedded = chunks.filter((c) => stored.has(c.id));
     if (cfg.embedding && embedded.length) {
       try {
         const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)]);
         const qv = vectors[0]!;
-        const semantic = embedded.map((c) => ({ c, s: cosine(qv, JSON.parse(c.embedding!) as number[]) })).filter((x) => x.s > 0.2);
+        const qn = Math.sqrt(qv.reduce((a, x) => a + x * x, 0));
+        const semantic = embedded.map((c) => ({ c, s: cosineCached(qv, qn, stored.get(c.id)!) })).filter((x) => x.s > 0.2);
         // Chunks not embedded yet (synced before the model was set, or still indexing) are not dropped:
         // they compete with keyword scores, damped so a semantic match wins a tie.
-        const missing = chunks.filter((c) => !(c.embedding && c.embedding_model === model));
+        const missing = chunks.filter((c) => !stored.has(c.id));
         const fallback = keyword(missing).map((x) => ({ c: x.c, s: x.s * 0.6 }));
         const merged = [...semantic, ...fallback].sort((a, b) => b.s - a.s).slice(0, limit);
         return { hits: merged.map((x) => toHit(x.c, x.s)), mode: 'embedding', tokens: t, model: model ?? null };
@@ -341,6 +338,40 @@ export class KnowledgeService {
     }
     const hits = keyword(chunks).sort((a, b) => b.s - a.s).slice(0, limit);
     return { hits: hits.map((x) => toHit(x.c, x.s)), mode: 'keyword', tokens: 0, model: null };
+  }
+
+  /**
+   * Parsed embeddings of a store's chunks, cached in memory. The cache key is
+   * a cheap stamp of the knowledge base (article count, last index and edit
+   * times), so any change reloads it; otherwise searches never re-read or
+   * re-parse vectors.
+   */
+  private readonly vectorCache = new Map<string, { stamp: string; vectors: Map<string, { v: Float32Array; norm: number }> }>();
+
+  private async vectors(storeId: string, model: string) {
+    const st = await this.db
+      .selectFrom('kb_articles')
+      .select([(eb) => eb.fn.countAll<number>().as('n'), (eb) => eb.fn.max('indexed_at').as('i'), (eb) => eb.fn.max('updated_at').as('u')])
+      .where('store_id', '=', storeId)
+      .executeTakeFirstOrThrow();
+    const stamp = `${model}|${st.n}|${st.i ? new Date(st.i as Date).getTime() : 0}|${st.u ? new Date(st.u as Date).getTime() : 0}`;
+    const hit = this.vectorCache.get(storeId);
+    if (hit?.stamp === stamp) return hit.vectors;
+    const rows = await this.db.selectFrom('kb_chunks').select(['id', 'embedding']).where('store_id', '=', storeId).where('embedding_model', '=', model).where('embedding', 'is not', null).execute();
+    const vectors = new Map<string, { v: Float32Array; norm: number }>();
+    for (const r of rows) {
+      try {
+        const v = Float32Array.from(JSON.parse(r.embedding!) as number[]);
+        let sq = 0;
+        for (const x of v) sq += x * x;
+        vectors.set(r.id, { v, norm: Math.sqrt(sq) });
+      } catch {
+        /* a broken vector is treated as not indexed */
+      }
+    }
+    if (this.vectorCache.size > 50) this.vectorCache.delete(this.vectorCache.keys().next().value!);
+    this.vectorCache.set(storeId, { stamp, vectors });
+    return vectors;
   }
 
   /** Product catalog from a store connection → knowledge entries (source = product). */

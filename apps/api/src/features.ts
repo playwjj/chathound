@@ -6,6 +6,8 @@ import { AutomationController } from './automation/automation.controller.js';
 import { AutomationService } from './automation/automation.service.js';
 import { PipelineService } from './automation/pipeline.service.js';
 import { SlaService } from './automation/sla.service.js';
+import { AssignmentService } from './automation/assignment.service.js';
+import { MaintenanceService } from './maintenance/maintenance.service.js';
 import { CommerceController } from './commerce/commerce.controller.js';
 import { CommerceService } from './commerce/commerce.service.js';
 import { EmailController } from './email/email.controller.js';
@@ -35,6 +37,8 @@ export const FEATURE_PROVIDERS: any[] = [
   AutomationService,
   PipelineService,
   SlaService,
+  AssignmentService,
+  MaintenanceService,
   WidgetService,
   WebhooksService,
   CsatService,

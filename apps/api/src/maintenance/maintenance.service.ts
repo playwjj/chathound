@@ -1,0 +1,54 @@
+import { Inject, Injectable, Logger } from '@nestjs/common';
+import { unlink } from 'node:fs/promises';
+import { DATABASE, type Database } from '../db/database.js';
+import { FileStore } from '../common/files.js';
+
+/** Days finished background jobs (and their logs) are kept, for troubleshooting. */
+export const JOB_RETENTION_DAYS = 30;
+/** Uploads never attached to a sent message are removed after this many hours. */
+export const ORPHAN_ATTACHMENT_HOURS = 24;
+
+/**
+ * Housekeeping, hourly: tables that only grow (jobs, logs, counters,
+ * expired sessions and sign-in challenges) and uploads nobody sent.
+ * Conversations, messages, customers, AI runs and audit logs are never touched.
+ */
+@Injectable()
+export class MaintenanceService {
+  private readonly logger = new Logger('Maintenance');
+
+  constructor(
+    @Inject(DATABASE) private readonly db: Database,
+    private readonly files: FileStore,
+  ) {}
+
+  async run(now = new Date()) {
+    const ago = (ms: number) => new Date(now.getTime() - ms);
+    const n = (r: { numDeletedRows: bigint }) => Number(r.numDeletedRows);
+    const jobs = n(
+      await this.db
+        .deleteFrom('jobs')
+        .where('status', 'in', ['succeeded', 'failed'])
+        .where('finished_at', '<', ago(JOB_RETENTION_DAYS * 86400_000))
+        .executeTakeFirst(),
+    );
+    const sessions = n(await this.db.deleteFrom('sessions').where('expires_at', '<', now).executeTakeFirst());
+    const challenges = n(await this.db.deleteFrom('login_challenges').where('expires_at', '<', now).executeTakeFirst());
+    const counters = n(await this.db.deleteFrom('rate_counters').where('reset_at', '<', now).executeTakeFirst());
+    const failures = n(await this.db.deleteFrom('login_failures').where('reset_at', '<', now).executeTakeFirst());
+    const orphans = await this.db
+      .selectFrom('attachments')
+      .select(['id', 'file_key'])
+      .where('message_id', 'is', null)
+      .where('created_at', '<', ago(ORPHAN_ATTACHMENT_HOURS * 3600_000))
+      .limit(500)
+      .execute();
+    for (const a of orphans) {
+      await unlink(this.files.path(a.file_key)).catch(() => {});
+      await this.db.deleteFrom('attachments').where('id', '=', a.id).execute();
+    }
+    const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length };
+    if (Object.values(result).some((v) => v > 0)) this.logger.log(`Cleaned up ${JSON.stringify(result)}`);
+    return result;
+  }
+}

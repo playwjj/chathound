@@ -52,6 +52,14 @@ class MergeDto {
   @ApiProperty({ description: 'Conversation merged into this one (and deleted)' }) @IsString() sourceId: string;
 }
 
+class BulkDto {
+  @ApiProperty({ type: [String] }) @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) ids: string[];
+  @ApiPropertyOptional({ enum: STATUSES }) @IsOptional() @IsIn(STATUSES) status?: ConversationStatus;
+  @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() assigneeId?: string | null;
+  @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: string;
+  @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(10) @IsString({ each: true }) addTags?: string[];
+}
+
 class MacroRenderDto {
   @ApiProperty() @IsString() macroId: string;
 }
@@ -74,6 +82,14 @@ export class ConversationsController {
   @RequirePermissions('inbox.read')
   counts(@CurrentActor() actor: Actor, @Query() q: CountsQuery) {
     return this.conversations.counts(actor, q.storeId);
+  }
+
+  /** Change many conversations at once (status, assignee, priority, tags). */
+  @Post('bulk')
+  @HttpCode(200)
+  @RequirePermissions('inbox.manage')
+  bulk(@CurrentActor() actor: Actor, @Body() dto: BulkDto) {
+    return this.conversations.bulk(actor, dto.ids, dto);
   }
 
   @Get(':id')

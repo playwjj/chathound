@@ -36,6 +36,7 @@ class ProfileDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) displayName?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
   @ApiPropertyOptional() @IsOptional() @IsIn(['en', 'zh-CN']) language?: string;
+  @ApiPropertyOptional({ enum: ['online', 'away'], description: 'Away agents get no auto-assigned conversations' }) @IsOptional() @IsIn(['online', 'away']) availability?: string;
 }
 
 @ApiTags('auth')

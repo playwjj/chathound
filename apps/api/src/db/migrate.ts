@@ -13,6 +13,7 @@ import * as m0010 from './migrations/0010_user_stores.js';
 import * as m0011 from './migrations/0011_teams.js';
 import * as m0012 from './migrations/0012_saved_views.js';
 import * as m0013 from './migrations/0013_notifications.js';
+import * as m0014 from './migrations/0014_event_relay.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -29,6 +30,7 @@ const migrations: Record<string, Migration> = {
   '0011_teams': m0011,
   '0012_saved_views': m0012,
   '0013_notifications': m0013,
+  '0014_event_relay': m0014,
 };
 
 class StaticProvider implements MigrationProvider {

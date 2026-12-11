@@ -17,6 +17,7 @@ services:
   api:
     image: passport888/chathound:${CHATHOUND_VERSION:-1}
     restart: unless-stopped
+    stop_grace_period: 30s
     depends_on:
       db:
         condition: service_healthy
@@ -27,6 +28,22 @@ services:
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?set ADMIN_PASSWORD in .env}
       COOKIE_SECURE: ${COOKIE_SECURE:-false}
       PUBLIC_URL: ${PUBLIC_URL:-http://localhost:3000}
+      # Optional settings from .env (empty = default)
+      TRUST_PROXY: ${TRUST_PROXY:-}
+      MAX_ATTACHMENT_MB: ${MAX_ATTACHMENT_MB:-}
+      SESSION_TTL_HOURS: ${SESSION_TTL_HOURS:-}
+      API_DOCS_PUBLIC: ${API_DOCS_PUBLIC:-}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-}
+      ROLE: ${ROLE:-}
+      EVENT_RELAY: ${EVENT_RELAY:-}
+      DB_WAIT_SECONDS: ${DB_WAIT_SECONDS:-}
+      SHUTDOWN_GRACE_SECONDS: ${SHUTDOWN_GRACE_SECONDS:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_ACCESS_KEY_ID: ${S3_ACCESS_KEY_ID:-}
+      S3_SECRET_ACCESS_KEY: ${S3_SECRET_ACCESS_KEY:-}
+      S3_FORCE_PATH_STYLE: ${S3_FORCE_PATH_STYLE:-}
     ports:
       - "${PORT:-3000}:3000"
     volumes:

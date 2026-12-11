@@ -188,6 +188,19 @@ scrape_configs:
 - 顾客页、知识库页支持 `?open=<id>` 直接打开；收件箱支持 `?folder=mine|unassigned|all`。
 - 管理员（`stores.manage`）左侧显示「快速上手」清单（创建店铺、添加渠道、连接店铺、配置 AI、知识库文章、邀请成员、快捷回复或规则、第一个会话），状态由 `GET /v1/onboarding?storeId=` 实时计算，全部完成或手动隐藏后消失。
 
+## 多实例与可用性（v1.8）
+
+- `ROLE`：`all`（默认，单进程全包）、`web`（只处理 HTTP，不跑后台任务）、`worker`（后台任务与定时任务）。旧的 `WORKER_ENABLED=false` 仍可用。
+- 多实例时实时事件经数据库中转（`EVENT_RELAY=db`，`ROLE` 不是 `all` 时默认开启）：每个实例把自己产生的事件写入 `event_relay`，每 0.5 秒拉取其他实例的事件，只推给本机的实时连接（控制台、挂件）；通知、webhook、SLA、CSAT 等副作用只在产生事件的实例执行一次。记录保留 5 分钟。任务队列本就用 `FOR UPDATE SKIP LOCKED`，可多 worker 并行。
+- 示例：一个 `ROLE=worker` 加若干 `ROLE=web` 副本，同一数据库与同一附件存储（多机时用 S3），负载均衡需支持长连接（SSE）。
+- `/healthz`：存活（进程在、数据库可达）。`/readyz`：就绪（已迁移与初始化、未在停机、数据库可达），否则 503；镜像 HEALTHCHECK 用 `/readyz`。
+- 启动时等待数据库最长 `DB_WAIT_SECONDS`（默认 60 秒）。收到 SIGTERM：先报未就绪，可选等待 `SHUTDOWN_GRACE_SECONDS`，结束实时连接（客户端自动重连到其他实例），停止领取任务并等进行中的任务完成，再关闭数据库连接。compose 设 `stop_grace_period: 30s`。
+- docker-compose 现在把 `.env` 中的可选设置（S3、`WORKER_CONCURRENCY`、`TRUST_PROXY`、`ROLE` 等）传入容器；之前只传了少数几项。
+
+## 更换 SECRET_KEY（v1.8）
+
+`SECRET_KEY` 只用于加密存储的凭据（模型 key、店铺连接凭据、邮箱密码、webhook 签名密钥、两步验证密钥），登录会话不受影响。更换步骤：停服务 → `.env` 改为新 key → `docker compose run --rm -e OLD_SECRET_KEY='<旧 key>' api node dist/cli.js rotate-secret-key`（可先加 `--dry-run`）→ 启动。在一个事务内完成；有任何值新旧 key 都打不开就整体不改；中断后可重跑（已是新 key 的会跳过）。
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

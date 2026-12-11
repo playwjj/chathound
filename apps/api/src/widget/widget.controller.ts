@@ -143,7 +143,7 @@ export class WidgetController {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
     res.write('retry: 3000\n\n');
-    const unsubscribe = this.bus.subscribe((e) => {
+    const unsubscribe = this.bus.subscribeLive((e) => {
       if (e.type === 'conversation.created' && e.storeId === v.channel.store_id) {
         // A conversation this visitor just opened.
         void this.widget.visitorConversationIds(v).then((ids) => ids.forEach((id) => own.add(id)));
@@ -166,10 +166,12 @@ export class WidgetController {
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
     metrics.sseConnections.add({ kind: 'widget' }, 1);
+    const offShutdown = this.bus.onShutdown(() => res.end());
     res.on('close', () => {
       metrics.sseConnections.add({ kind: 'widget' }, -1);
       clearInterval(ping);
       unsubscribe();
+      offShutdown();
     });
   }
 }

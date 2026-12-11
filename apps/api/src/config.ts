@@ -14,7 +14,15 @@ export interface AppConfig {
   s3: import('./common/s3.js').S3Config | null;
   /** Max attachment size in bytes. */
   maxAttachmentBytes: number;
+  /** all = one process does everything; web = HTTP only; worker = background jobs and schedules. */
+  role: 'all' | 'web' | 'worker';
   workerEnabled: boolean;
+  /** Share live events between instances through the database. */
+  eventRelay: boolean;
+  /** How long to wait for the database at start-up. */
+  dbWaitSeconds: number;
+  /** On SIGTERM, report not-ready this long before closing (for load balancers). */
+  shutdownGraceSeconds: number;
   workerConcurrency: number;
   /** Public base URL (https://help.example.com): webhook URLs, widget snippet, email links. */
   publicUrl: string;
@@ -86,6 +94,8 @@ export function loadConfig(): AppConfig {
   const secretKey = env('SECRET_KEY');
   if (secretKey.length < 32) throw new Error('SECRET_KEY must be at least 32 characters');
   const port = Number(env('PORT', '3000'));
+  const role = (process.env.ROLE || 'all').toLowerCase();
+  if (role !== 'all' && role !== 'web' && role !== 'worker') throw new Error(`ROLE must be all, web or worker (got "${role}")`);
   return {
     port,
     db: dbConfig(),
@@ -104,10 +114,14 @@ export function loadConfig(): AppConfig {
         }
       : null,
     maxAttachmentBytes: Number(env('MAX_ATTACHMENT_MB', '15')) * 1024 * 1024,
-    workerEnabled: env('WORKER_ENABLED', 'true') !== 'false',
+    role: role as AppConfig['role'],
+    workerEnabled: role !== 'web' && env('WORKER_ENABLED', 'true') !== 'false',
+    eventRelay: (process.env.EVENT_RELAY || (role === 'all' ? 'off' : 'db')) === 'db',
+    dbWaitSeconds: Math.max(0, Number(env('DB_WAIT_SECONDS', '60'))),
+    shutdownGraceSeconds: Math.max(0, Number(env('SHUTDOWN_GRACE_SECONDS', '0'))),
     workerConcurrency: Math.max(1, Number(env('WORKER_CONCURRENCY', '4'))),
     publicUrl: env('PUBLIC_URL', `http://localhost:${port}`).replace(/\/+$/, ''),
-    trustProxy: parseTrustProxy(process.env.TRUST_PROXY ?? 'loopback'),
+    trustProxy: parseTrustProxy(process.env.TRUST_PROXY || 'loopback'),
     webDir: env('WEB_DIR', '../web/dist'),
     widgetDir: env('WIDGET_DIR', '../widget/dist'),
     apiDocsPublic: env('API_DOCS_PUBLIC', 'false') === 'true',

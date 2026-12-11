@@ -34,17 +34,19 @@ export class EventsController {
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
     res.write('retry: 3000\n\n');
-    const unsubscribe = this.bus.subscribe((e) => {
+    const unsubscribe = this.bus.subscribeLive((e) => {
       if (q.storeId && e.storeId !== q.storeId) return;
       if (!this.access.can(actor, e.storeId)) return;
       res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
     metrics.sseConnections.add({ kind: 'agent' }, 1);
+    const offShutdown = this.bus.onShutdown(() => res.end());
     res.on('close', () => {
       metrics.sseConnections.add({ kind: 'agent' }, -1);
       clearInterval(ping);
       unsubscribe();
+      offShutdown();
     });
   }
 }

@@ -2,7 +2,7 @@
 
 **Self-hosted AI helpdesk for e-commerce merchants.** Unified inbox (email + website widget), order context beside every conversation, and AI replies powered by *your own* model key — your customer data never leaves your server.
 
-> Status: early development. The v1 plan is in [docs/plan.md](docs/plan.md) (Chinese). Not production-ready yet.
+> Status: v1 feature-complete on the `feat/v1` branch, pre-release. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
 
 [简体中文](README.zh-CN.md)
 
@@ -52,8 +52,21 @@ pnpm monorepo: `apps/api` (NestJS), `apps/web` (Vue 3), `apps/widget` (embeddabl
 
 ```bash
 pnpm install
-pnpm dev
+# a MariaDB for development and tests
+docker run -d --name chathound-db -e MARIADB_ROOT_PASSWORD=root -e MARIADB_USER=chathound \
+  -e MARIADB_PASSWORD=devpass -e MARIADB_DATABASE=chathound -p 13307:3306 mariadb:11.4
+docker exec chathound-db mariadb -uroot -proot -e "CREATE DATABASE chathound_test; GRANT ALL ON chathound_test.* TO 'chathound'@'%'"
+
+# API on :3000 (serves the built console and widget too)
+cd apps/api && DB_PORT=13307 DB_PASSWORD=devpass SECRET_KEY=$(openssl rand -base64 48) ADMIN_PASSWORD=<choose one> pnpm dev
+# console with hot reload on :5173 (proxies /v1 to :3000)
+pnpm --filter @chathound/web dev
+
+pnpm test        # API end-to-end tests (TEST_DB_PORT=13307 TEST_DB_PASSWORD=devpass by default)
+pnpm typecheck && pnpm build
 ```
+
+Backups: [`scripts/backup.sh`](scripts/backup.sh) dumps the database and attachments of a compose install.
 
 ## License
 

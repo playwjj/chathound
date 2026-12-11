@@ -32,7 +32,7 @@ export class EventsController {
       res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
-    req.on('close', () => {
+    res.on('close', () => {
       clearInterval(ping);
       unsubscribe();
     });

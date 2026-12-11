@@ -1,19 +1,14 @@
 <script setup lang="ts">
-// Placeholder shell. Inbox UI lands in M1 (see docs/plan.md).
+import { computed } from 'vue';
+import zhCn from 'element-plus/es/locale/lang/zh-cn';
+import en from 'element-plus/es/locale/lang/en';
+import { locale } from './i18n';
+
+const epLocale = computed(() => (locale.value === 'zh-CN' ? zhCn : en));
 </script>
 
 <template>
-  <main class="shell">
-    <h1>ChatHound</h1>
-    <p>Self-hosted AI helpdesk for e-commerce merchants. Early development.</p>
-  </main>
+  <el-config-provider :locale="epLocale">
+    <router-view :key="locale" />
+  </el-config-provider>
 </template>
-
-<style scoped>
-.shell {
-  font-family: system-ui, sans-serif;
-  max-width: 640px;
-  margin: 10vh auto;
-  padding: 0 24px;
-}
-</style>

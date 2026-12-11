@@ -1,22 +1,65 @@
 # 架构说明
 
-> 随开发推进补充。总体策划见 [plan.md](plan.md)。
+> 总体策划见 [plan.md](plan.md)。本文描述 v1 的实际实现。
 
 ## 组成
 
-单 Docker 镜像内含三部分：API（NestJS）、管理台静态文件（Vue 3 构建产物）、后台 Worker（同步 / AI 生成 / 邮件发送等 job）。数据库 MariaDB，不进镜像。
+单 Docker 镜像：API（NestJS 12 + Kysely）、客服台静态文件（Vue 3 + Element Plus）、网站 widget（`/widget/widget.js`）、后台 Worker（同进程，`WORKER_ENABLED=false` 可关）。数据库 MariaDB，不进镜像。
 
 ```
-顾客 ── 邮件转发 / 网站 widget ──▶ ChatHound (API + Worker) ──▶ MariaDB
-客服 ── 管理台 (Vue 3) ──────────▶        │
-                                          ├─▶ Shopify / WooCommerce API（订单快照同步，只读）
-                                          ├─▶ 模型接口（BYOK，OpenAI 兼容）
-                                          └─▶ 商家 SMTP（出站邮件）
+顾客 ── 邮件转发(raw RFC822) ──▶ /v1/inbound/email/:key ─┐
+顾客 ── 网站 widget ───────────▶ /v1/widget/:key/*  ─────┤
+                                                        ▼
+                                   conversations / messages ──▶ job: conversation.inbound
+客服 ── 管理台 (SSE /v1/events/stream) ◀── EventBus ◀──┘          │
+                                                                  ├─ 订单刷新（Shopify/Woo，只读）
+                                                                  ├─ AI 意图分类（快模型）→ 档位 A/B/C
+                                                                  ├─ 自动化规则 / 营业时间 / 自动回复
+                                                                  └─ AI 回复（主模型 + 工具调用）→ 自动发 / 草稿 / 转人工
 ```
+
+## 代码地图（apps/api/src）
+
+| 目录 | 内容 |
+|---|---|
+| `auth/` `accounts/` `audit/` | 会话 cookie + API token（`chd_`）、角色/权限点、登录限流、追加写审计 |
+| `stores/` | 店铺、渠道（email/widget）、营业时间、自动回复设置；渠道凭证 AES-256-GCM |
+| `customers/` | 顾客与身份（`customer_identities`）；保守合并：同店同邮箱 = 同人，widget 留邮箱只记为未验证 claim |
+| `conversations/` | 会话/消息/备注/标签/指派/状态/搜索（FULLTEXT）/合并/快捷回复/附件 |
+| `email/` | 入站解析（mailparser）、线程归并（In-Reply-To/References → `[#编号]`，且必须同顾客）、防自动回复环路、引用剥离、HTML 清洗；SMTP 出站（nodemailer）、widget 未读回复转邮件 |
+| `commerce/` | Shopify（Admin GraphQL）/ WooCommerce（REST）连接器、订单快照、webhook 验签、商品同步进知识库 |
+| `ai/` | OpenAI 兼容 provider、`guardrails.ts`（意图表与三档，写死在代码）、分类与回复生成、工具调用、AiRun 审计与用量 |
+| `knowledge/` | 知识库条目、分块、向量检索（BYOK embeddings，应用层余弦）、无向量时关键词检索（CJK 双字切分） |
+| `automation/` | 规则引擎与入站流水线（`pipeline.service.ts`），草稿发送/丢弃、定时任务（解除延后、增量同步） |
+| `widget/` | widget 公共接口：访客 token（哈希存储）、来源白名单、限流配额、SSE |
+| `jobs/` | 数据库表驱动的 job：重试退避、日志、dedupe、`SKIP LOCKED` 多 worker |
+
+## AI 护栏如何落在代码里
+
+- 意图 → 档位映射在 `ai/guardrails.ts`。商家只能关闭 A 档意图、只能把置信度阈值调高（API 拒绝放宽）。
+- 置信度低于阈值的 A 档降为 B；无法解析的分类按置信度 0 处理。
+- 自动发送的唯一出口是 `autoSendBlocker()` 返回 null：A 档 + 开关开启 + 无客服在处理（30 分钟内无人工回复）+ 模型未要求转人工 + 至少一个引用，且所有引用都是本次工具调用实际返回的来源 ID。
+- A 档任一守卫不通过即转人工（`needs_human`），widget 顾客会收到固定的转人工说明（非模型生成）。
+- C 档草稿只能由登录的人发送：API token / 自动化调用 `drafts/:id/send` 返回 403 `human_required`。
+- 订单工具从会话侧取顾客身份，模型参数里的订单号必须属于该顾客（同顾客 ID 或同已验证邮箱）；匿名 widget 访客不提供订单工具。
+- 顾客消息以 `<customer_message>` 包裹作为数据传给模型；系统指令独立。
+- 每次模型调用写 `ai_runs`：上下文摘要、工具调用、引用、token、成本、耗时、处置（auto_sent / draft / sent_as_is / edited / discarded / handoff / error）。
+
+## 接入说明
+
+- **邮件**：在渠道页拿到 `POST /v1/inbound/email/<key>` 与入站密钥（只显示一次）。任何能把原始邮件 POST 出去的转发器都可用（Cloudflare Email Worker、Mailgun/SendGrid 路由、procmail 脚本）。请求体为原始报文，`Content-Type: message/rfc822`，或 JSON `{ "raw": "..." }`；`Authorization: Bearer <入站密钥>`。同一 Message-ID 重复投递是幂等的。
+- **Shopify**：自定义应用 Admin API token（read_orders / read_customers / read_products），API 密钥用于 webhook 验签；连接后点「注册 Webhook」。
+- **WooCommerce**：REST API 只读密钥；webhook 密钥由 ChatHound 生成。
+- **Widget**：渠道页的 `<script>` 片段贴到主题 `</body>` 前；可设允许的来源。
+- **模型**：任意 OpenAI 兼容 base URL（如 `https://api.openai.com/v1`、`http://ollama:11434/v1`）。
+
+## 测试
+
+`pnpm test` 跑 API 端到端测试（真实 MariaDB，外部服务用进程内 fake：Shopify GraphQL、OpenAI 兼容模型、SMTP outbox）。数据库用 `TEST_DB_*` 配置，库名必须含 `test`，每个测试文件开始时清空。
 
 ## 纪律（沿用 CatalogHound）
 
-- 自有主键，外部 ID 进映射表；审计追加写；凭证 AES-256-GCM 加密存储。
-- 订单数据只读：客服台不改订单。
-- AI 输出必留痕：每条 AI 参与的消息可追溯到 AiRun。
-- 顾客身份合并保守：宁可分开，不可错并。
+- 自有主键（ULID），外部 ID 进 `external_mappings`；审计追加写；凭证 AES-256-GCM 加密存储，界面只显示掩码。
+- 订单数据只读：客服台不改订单，只给店铺后台深链。
+- AI 输出必留痕：每条 AI 参与的消息带 `ai_run_id`。
+- 顾客身份合并保守：宁可分开，不可错并；人工合并有审计。

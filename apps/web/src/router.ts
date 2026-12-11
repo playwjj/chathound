@@ -1,0 +1,34 @@
+import { createRouter, createWebHistory } from 'vue-router';
+import { session, loadSession, can } from './session';
+
+export const router = createRouter({
+  history: createWebHistory(),
+  routes: [
+    { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+    { path: '/password', component: () => import('./views/ChangePassword.vue') },
+    {
+      path: '/',
+      component: () => import('./components/AppShell.vue'),
+      children: [
+        { path: '', redirect: '/inbox' },
+        { path: 'inbox/:id?', name: 'inbox', component: () => import('./views/Inbox.vue'), meta: { perm: 'inbox.read' } },
+        { path: 'customers', component: () => import('./views/Customers.vue'), meta: { perm: 'customers.read' } },
+        { path: 'knowledge', component: () => import('./views/Knowledge.vue'), meta: { perm: 'kb.read' } },
+        { path: 'reports', component: () => import('./views/Reports.vue'), meta: { perm: 'reports.read' } },
+        { path: 'settings/:tab?', name: 'settings', component: () => import('./views/Settings.vue') },
+        { path: 'profile', component: () => import('./views/Profile.vue') },
+      ],
+    },
+    { path: '/:pathMatch(.*)*', redirect: '/inbox' },
+  ],
+});
+
+router.beforeEach(async (to) => {
+  if (!session.loaded) await loadSession();
+  if (to.meta.public) return true;
+  if (!session.me) return { path: '/login', query: { next: to.fullPath } };
+  if (session.me.mustChangePassword && to.path !== '/password') return '/password';
+  const perm = to.meta.perm as string | undefined;
+  if (perm && !can(perm)) return to.path === '/inbox' ? '/profile' : '/inbox';
+  return true;
+});

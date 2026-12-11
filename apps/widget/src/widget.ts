@@ -1,0 +1,505 @@
+import { Api, ApiError, storage, type ChatMessage, type MessagesResponse, type WidgetConfig } from './api';
+import { h, icon, linkify } from './dom';
+import { isZh, strings } from './i18n';
+import { css } from './styles';
+
+const SVG_CHAT =
+  '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3C6.5 3 2 6.9 2 11.6c0 2.6 1.4 5 3.7 6.5L5 21.5l4.1-2.2c.9.2 1.9.3 2.9.3 5.5 0 10-3.9 10-8.6S17.5 3 12 3z"/></svg>';
+const SVG_CLOSE =
+  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>';
+const SVG_SEND = '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3.4 20.4l17.4-7.5a1 1 0 000-1.8L3.4 3.6a.9.9 0 00-1.3 1l1.6 6.4 9.3 1-9.3 1-1.6 6.4a.9.9 0 001.3 1z"/></svg>';
+
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const POLL_OPEN = 5_000;
+const POLL_CLOSED = 30_000;
+const SSE_RETRY = 60_000;
+
+export interface Identity {
+  name?: string;
+  email?: string;
+}
+
+interface Pending {
+  text: string;
+  el: HTMLElement;
+  meta: HTMLElement;
+}
+
+/** Readable text color on top of the brand color. */
+function textOn(hex: string): string {
+  const n = parseInt(hex.slice(1), 16);
+  return 0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 170 ? '#111' : '#fff';
+}
+
+export class Widget {
+  private readonly t = strings();
+  private readonly seen = new Set<string>();
+  private pending: Pending[] = [];
+  private isOpen = false;
+  private unread = 0;
+  private lastRead: number;
+  private newest = 0;
+  private identity: Identity;
+  private sessionP: Promise<void> | null = null;
+  private live = false;
+  private es: EventSource | null = null;
+  private sseOk = false;
+  private sseFailed = false;
+  private pollT: ReturnType<typeof setTimeout> | undefined;
+  private retryT: ReturnType<typeof setTimeout> | undefined;
+  private blockedSend = false;
+
+  private shadow!: ShadowRoot;
+  private root!: HTMLElement;
+  private launcher!: HTMLButtonElement;
+  private badge!: HTMLElement;
+  private panel!: HTMLElement;
+  private list!: HTMLElement;
+  private greetEl: HTMLElement | null = null;
+  private input!: HTMLTextAreaElement;
+  private toggle!: HTMLButtonElement;
+  private fields!: HTMLElement;
+  private note!: HTMLElement;
+  private nameIn!: HTMLInputElement;
+  private emailIn!: HTMLInputElement;
+
+  constructor(
+    private readonly cfg: WidgetConfig,
+    private readonly api: Api,
+    private readonly key: string,
+  ) {
+    this.lastRead = Number(storage.get(this.k('read'))) || 0;
+    let id: Identity = {};
+    try {
+      id = JSON.parse(storage.get(this.k('id')) || '{}') || {};
+    } catch {
+      /* ignore */
+    }
+    this.identity = id;
+  }
+
+  private k(suffix: string): string {
+    return `chathound:${this.key}:${suffix}`;
+  }
+
+  // ---------------------------------------------------------------- UI
+
+  mount(): void {
+    const { t, cfg } = this;
+    const host = h('div', { id: 'chathound-widget' });
+    this.shadow = host.attachShadow({ mode: 'open' });
+    const color = /^#[0-9a-f]{6}$/i.test(cfg.color) ? cfg.color : '#2563eb';
+
+    this.root = h('div', { class: 'r' + (cfg.position === 'left' ? ' left' : '') });
+    this.root.style.setProperty('--b', color);
+    this.root.style.setProperty('--bt', textOn(color));
+
+    // Launcher
+    this.badge = h('span', { class: 'bd', 'aria-hidden': 'true' });
+    this.badge.hidden = true;
+    this.launcher = h('button', { class: 'l', type: 'button', 'aria-haspopup': 'dialog', 'aria-expanded': 'false', 'aria-label': t.open }, icon(SVG_CHAT), this.badge);
+    this.launcher.onclick = () => (this.isOpen ? this.close() : this.open());
+
+    // Header
+    const closeBtn = h('button', { class: 'x', type: 'button', 'aria-label': t.close }, icon(SVG_CLOSE));
+    closeBtn.onclick = () => this.close();
+    const header = h(
+      'div',
+      { class: 'hd' },
+      h('div', { class: 'ti' }, h('h2', { id: 'ch-title' }, cfg.storeName), h('div', { class: 'st' + (cfg.online ? ' on' : '') }, h('span', { class: 'dt' }), cfg.online ? t.online : t.offline)),
+      closeBtn,
+    );
+
+    // Messages
+    this.list = h('div', { class: 'ls', role: 'log', 'aria-live': 'polite' });
+    if (cfg.greeting) {
+      this.greetEl = this.bubble('bot', null, cfg.greeting);
+      this.list.append(this.greetEl);
+    }
+
+    // Email form
+    this.toggle = h('button', { class: 'lk', type: 'button', 'aria-expanded': 'false', 'aria-controls': 'ch-f' });
+    this.toggle.onclick = () => this.showForm(this.fields.hidden);
+    this.note = h('p', { class: 'nt' });
+    this.nameIn = h('input', { type: 'text', autocomplete: 'name', maxlength: '120', placeholder: t.name, 'aria-label': t.name });
+    this.emailIn = h('input', { type: 'email', autocomplete: 'email', maxlength: '200', placeholder: t.email, 'aria-label': t.email, required: '' });
+    this.nameIn.value = this.identity.name || '';
+    this.emailIn.value = this.identity.email || '';
+    this.fields = h('form', { class: 'fs', id: 'ch-f', novalidate: '' }, this.note, this.nameIn, this.emailIn, h('button', { class: 'btn', type: 'submit' }, t.save));
+    this.fields.onsubmit = (e) => {
+      e.preventDefault();
+      this.saveForm();
+    };
+    this.fields.hidden = true;
+    const form = h('div', { class: 'f' }, this.toggle, this.fields);
+    this.renderToggle();
+
+    // Composer
+    this.input = h('textarea', { rows: '1', maxlength: '5000', placeholder: t.placeholder, 'aria-label': t.placeholder });
+    this.input.oninput = () => this.autosize();
+    this.input.onkeydown = (e) => {
+      if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && e.keyCode !== 229) {
+        e.preventDefault();
+        this.submit();
+      }
+    };
+    const sendBtn = h('button', { class: 'btn sd', type: 'button', 'aria-label': t.send }, icon(SVG_SEND));
+    sendBtn.onclick = () => this.submit();
+    const composer = h('div', { class: 'c' }, this.input, sendBtn);
+
+    this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, form, composer);
+    this.panel.hidden = true;
+    this.panel.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        this.close();
+      }
+    });
+
+    this.root.append(this.panel, this.launcher);
+    this.shadow.append(h('style', null, css), this.root);
+    document.body.append(host);
+
+    // Returning visitor: resume the thread in the background so the unread badge works.
+    if (this.api.token) this.session().then(() => this.goLive(), () => {});
+  }
+
+  private bubble(from: ChatMessage['from'], name: string | null, text: string, attachments: string[] = [], createdAt?: string): HTMLElement {
+    const wrap = h('div', { class: 'm' + (from === 'visitor' ? ' v' : '') });
+    if (from !== 'visitor' && (name || createdAt)) {
+      // Bot messages are always marked as AI.
+      const label = from === 'bot' ? (isZh() || !name ? this.t.bot : name) : name || this.t.agent;
+      wrap.append(h('div', { class: 'who' }, label));
+    }
+    const bu = h('div', { class: 'bu' });
+    bu.append(linkify(text));
+    // Attachments are filenames only (no public URL), so show them as plain text.
+    for (const a of attachments) bu.append(h('span', { class: 'at' }, `${this.t.attachment}: ${a}`));
+    if (createdAt) {
+      const d = new Date(createdAt);
+      if (!isNaN(d.getTime())) bu.title = d.toLocaleString();
+    }
+    wrap.append(bu);
+    return wrap;
+  }
+
+  private append(el: HTMLElement): void {
+    this.list.append(el);
+    this.list.scrollTop = this.list.scrollHeight;
+  }
+
+  private autosize(): void {
+    this.input.style.height = 'auto';
+    this.input.style.height = Math.min(Math.max(this.input.scrollHeight + 2, 40), 120) + 'px';
+  }
+
+  private updateBadge(): void {
+    const n = this.unread;
+    this.badge.hidden = n === 0;
+    this.badge.textContent = n > 9 ? '9+' : String(n);
+    this.launcher.setAttribute('aria-label', this.isOpen ? this.t.close : n ? `${this.t.open} (${n} ${this.t.unread})` : this.t.open);
+  }
+
+  private renderToggle(): void {
+    const e = this.identity.email;
+    this.toggle.textContent = e ? `${this.t.editEmail} ${e}` : this.t.leaveEmail;
+  }
+
+  private showForm(show: boolean, note = '', isError = false): void {
+    this.fields.hidden = !show;
+    this.toggle.setAttribute('aria-expanded', String(show));
+    this.note.textContent = note;
+    this.note.hidden = !note;
+    this.note.className = 'nt' + (isError ? ' e' : '');
+  }
+
+  private needEmail(): boolean {
+    const { cfg } = this;
+    return (cfg.requireEmail || (!cfg.online && cfg.offlineMode === 'message')) && !this.identity.email;
+  }
+
+  // ---------------------------------------------------------------- open / close
+
+  open(): void {
+    if (this.isOpen) return;
+    this.isOpen = true;
+    this.panel.hidden = false;
+    this.root.classList.add('open');
+    this.launcher.setAttribute('aria-expanded', 'true');
+    this.launcher.replaceChildren(icon(SVG_CLOSE));
+    if (this.needEmail() && this.fields.hidden) this.showForm(true, this.t.emailFirst);
+    this.markRead();
+    this.list.scrollTop = this.list.scrollHeight;
+    setTimeout(() => this.input.focus(), 0);
+    this.session().then(
+      () => {
+        if (!this.live) return this.goLive();
+        if (!this.sseOk) {
+          void this.load();
+          this.schedulePoll();
+        }
+      },
+      () => {},
+    );
+  }
+
+  close(): void {
+    if (!this.isOpen) return;
+    const hadFocus = !!this.shadow.activeElement;
+    this.isOpen = false;
+    this.panel.hidden = true;
+    this.root.classList.remove('open');
+    this.launcher.setAttribute('aria-expanded', 'false');
+    this.launcher.replaceChildren(icon(SVG_CHAT), this.badge);
+    this.updateBadge();
+    if (hadFocus) this.launcher.focus();
+    if (!this.sseOk) this.schedulePoll();
+  }
+
+  private markRead(): void {
+    if (this.newest > this.lastRead) {
+      this.lastRead = this.newest;
+      storage.set(this.k('read'), String(this.lastRead));
+    }
+    this.unread = 0;
+    this.updateBadge();
+  }
+
+  // ---------------------------------------------------------------- identity
+
+  identify(p: Identity): void {
+    const next: Identity = { ...this.identity };
+    if (p && typeof p.name === 'string' && p.name.trim()) next.name = p.name.trim().slice(0, 120);
+    if (p && typeof p.email === 'string' && EMAIL_RE.test(p.email.trim())) next.email = p.email.trim();
+    this.identity = next;
+    storage.set(this.k('id'), JSON.stringify(next));
+    this.nameIn.value = next.name || '';
+    this.emailIn.value = next.email || '';
+    this.renderToggle();
+    // Without a session yet, the identity is sent once one is created (or with the first message).
+    if (this.api.token) this.pushIdentity();
+  }
+
+  private pushIdentity(): void {
+    const { name, email } = this.identity;
+    if (!name && !email) return;
+    this.authed(() => this.api.req('POST', '/identify', { name, email }, true)).catch(() => {});
+  }
+
+  private saveForm(): void {
+    const email = this.emailIn.value.trim();
+    if (!EMAIL_RE.test(email)) {
+      this.showForm(true, this.t.invalidEmail, true);
+      this.emailIn.focus();
+      return;
+    }
+    this.identify({ name: this.nameIn.value, email });
+    this.showForm(false);
+    this.input.focus();
+    if (this.blockedSend) {
+      this.blockedSend = false;
+      this.submit();
+    }
+  }
+
+  // ---------------------------------------------------------------- session / transport
+
+  private session(fresh = false): Promise<void> {
+    if (!this.sessionP || fresh) {
+      const old = this.api.token;
+      this.sessionP = this.api
+        .req<{ visitorToken: string }>('POST', '/session', old && !fresh ? { visitorToken: old } : {})
+        .then((r) => {
+          this.api.setToken(r.visitorToken);
+          if (r.visitorToken !== old) {
+            if (old) this.resetThread();
+            this.pushIdentity();
+            if (this.live) this.connect();
+          }
+        })
+        .catch((e) => {
+          this.sessionP = null;
+          throw e;
+        });
+    }
+    return this.sessionP;
+  }
+
+  /** Run an authenticated request; on 401 start a new session and retry once. */
+  private async authed<T>(fn: () => Promise<T>): Promise<T> {
+    await this.session();
+    const tok = this.api.token;
+    try {
+      return await fn();
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status !== 401) throw e;
+      await (this.api.token === tok ? this.session(true) : this.session());
+      return fn();
+    }
+  }
+
+  private resetThread(): void {
+    this.list.replaceChildren(...(this.greetEl ? [this.greetEl] : []));
+    this.seen.clear();
+    this.pending = [];
+    this.unread = 0;
+    this.updateBadge();
+  }
+
+  private goLive(): void {
+    if (this.live) return;
+    this.live = true;
+    void this.load();
+    this.connect();
+  }
+
+  private async load(): Promise<void> {
+    try {
+      const r = await this.authed(() => this.api.req<MessagesResponse>('GET', '/messages', undefined, true));
+      this.ingest(r.messages || []);
+    } catch {
+      /* next poll / stream will catch up */
+    }
+  }
+
+  private connect(): void {
+    clearTimeout(this.retryT);
+    if (this.es) this.es.close();
+    this.es = null;
+    this.sseOk = false;
+    const token = this.api.token;
+    if (typeof EventSource === 'undefined' || !token) {
+      this.schedulePoll();
+      return;
+    }
+    const es = new EventSource(`${this.api.base}/stream?token=${encodeURIComponent(token)}`);
+    this.es = es;
+    es.addEventListener('message', (ev) => {
+      try {
+        this.ingest([JSON.parse((ev as MessageEvent).data)]);
+      } catch {
+        /* ignore malformed */
+      }
+    });
+    es.onopen = () => {
+      this.sseOk = true;
+      clearTimeout(this.pollT);
+      // Catch up on anything missed while disconnected.
+      if (this.sseFailed) void this.load();
+    };
+    es.onerror = () => {
+      es.close();
+      if (this.es !== es) return;
+      this.es = null;
+      this.sseOk = false;
+      this.sseFailed = true;
+      this.schedulePoll();
+      this.retryT = setTimeout(() => this.connect(), SSE_RETRY);
+    };
+    this.schedulePoll(); // covers the gap until the stream opens
+  }
+
+  private schedulePoll(): void {
+    clearTimeout(this.pollT);
+    if (this.sseOk || !this.live || !this.api.token) return;
+    this.pollT = setTimeout(
+      async () => {
+        if (this.sseOk) return;
+        await this.load();
+        this.schedulePoll();
+      },
+      this.isOpen ? POLL_OPEN : POLL_CLOSED,
+    );
+  }
+
+  private ingest(msgs: ChatMessage[]): void {
+    let added = false;
+    for (const m of msgs) {
+      if (!m || typeof m.id !== 'string' || this.seen.has(m.id)) continue;
+      this.seen.add(m.id);
+      const ts = Date.parse(m.createdAt) || 0;
+      if (ts > this.newest) this.newest = ts;
+      if (m.from === 'visitor') {
+        // Our own optimistic message echoed back: adopt it instead of rendering twice.
+        const i = this.pending.findIndex((p) => p.text === (m.text || '').trim() && p.meta.textContent === this.t.sending);
+        if (i >= 0) {
+          this.settle(this.pending[i]);
+          this.pending.splice(i, 1);
+          continue;
+        }
+      } else if (!this.isOpen && ts > this.lastRead) {
+        this.unread++;
+      }
+      this.append(this.bubble(m.from, m.name, String(m.text ?? ''), Array.isArray(m.attachments) ? m.attachments : [], m.createdAt));
+      added = true;
+    }
+    if (this.isOpen) this.markRead();
+    else if (added) this.updateBadge();
+  }
+
+  // ---------------------------------------------------------------- sending
+
+  private submit(): void {
+    const text = this.input.value.trim();
+    if (!text) return;
+    if (this.needEmail()) {
+      this.blockedSend = true;
+      this.showForm(true, this.t.emailFirst);
+      this.emailIn.focus();
+      return;
+    }
+    this.input.value = '';
+    this.autosize();
+    void this.send(text);
+  }
+
+  private settle(p: Pending): void {
+    p.el.classList.remove('pe');
+    p.meta.remove();
+  }
+
+  private async send(text: string): Promise<void> {
+    const el = this.bubble('visitor', null, text);
+    const meta = h('div', { class: 'mt' }, this.t.sending);
+    el.classList.add('pe');
+    el.append(meta);
+    this.append(el);
+    const p: Pending = { text, el, meta };
+    this.pending.push(p);
+
+    try {
+      await this.session();
+      this.goLive();
+      const { name, email } = this.identity;
+      const r = await this.authed(() => this.api.req<{ messageId: string }>('POST', '/messages', { text, name, email }, true));
+      const i = this.pending.indexOf(p);
+      if (i < 0) return; // already matched via stream
+      this.pending.splice(i, 1);
+      if (this.seen.has(r.messageId)) el.remove(); // echoed separately; keep one copy
+      else {
+        this.seen.add(r.messageId);
+        this.settle(p);
+      }
+    } catch (e) {
+      const i = this.pending.indexOf(p);
+      if (i >= 0) this.pending.splice(i, 1);
+      if (e instanceof ApiError && e.code === 'email_required') {
+        el.remove();
+        if (!this.input.value) this.input.value = text;
+        this.autosize();
+        this.blockedSend = true;
+        this.showForm(true, e.message || this.t.emailFirst);
+        this.emailIn.focus();
+        return;
+      }
+      const msg = e instanceof ApiError && (e.status === 429 || e.status === 400) && e.message ? e.message : this.t.failed;
+      const retry = h('button', { class: 'lk', type: 'button' }, this.t.retry);
+      retry.onclick = () => {
+        el.remove();
+        void this.send(text);
+      };
+      meta.className = 'mt e';
+      meta.replaceChildren(msg + ' ', retry);
+    }
+  }
+}

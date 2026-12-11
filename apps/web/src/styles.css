@@ -1,0 +1,68 @@
+/* Theme tokens. Element Plus supplies its own --el-* light/dark variables. */
+:root {
+  --ch-bg: #f6f7fb;
+  --ch-surface: #ffffff;
+  --ch-surface-2: #f2f4f8;
+  --ch-border: #e4e7ee;
+  --ch-text: #1f2430;
+  --ch-muted: #6b7385;
+  --ch-brand: #4f46e5;
+  --ch-brand-soft: #eef0ff;
+  --ch-note: #fff8e1;
+  --ch-note-border: #f5d77a;
+  --ch-ai: #f0f7ff;
+  --ch-ai-border: #a9cdf5;
+  --ch-out: #4f46e5;
+  --ch-out-text: #ffffff;
+  --ch-rail: #111827;
+  --ch-rail-text: #9aa3b5;
+  color-scheme: light;
+}
+html.dark {
+  --ch-bg: #0f1115;
+  --ch-surface: #171a21;
+  --ch-surface-2: #1e222b;
+  --ch-border: #2a2f3a;
+  --ch-text: #e6e8ee;
+  --ch-muted: #9099ad;
+  --ch-brand: #8b84ff;
+  --ch-brand-soft: #24224a;
+  --ch-note: #2e2a17;
+  --ch-note-border: #6b5a1d;
+  --ch-ai: #14243a;
+  --ch-ai-border: #2f5585;
+  --ch-out: #4c45c9;
+  --ch-out-text: #ffffff;
+  --ch-rail: #0a0b0e;
+  --ch-rail-text: #7f889b;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', Roboto, sans-serif;
+  background: var(--ch-bg);
+  color: var(--ch-text);
+  font-size: 14px;
+}
+a { color: var(--ch-brand); }
+.muted { color: var(--ch-muted); }
+.small { font-size: 12px; }
+.row { display: flex; align-items: center; gap: 8px; }
+.grow { flex: 1; min-width: 0; }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page { padding: 20px 24px; overflow: auto; height: 100%; }
+.page h1 { font-size: 20px; margin: 0 0 16px; }
+.card { background: var(--ch-surface); border: 1px solid var(--ch-border); border-radius: 10px; padding: 16px; }
+.avatar {
+  width: 32px; height: 32px; border-radius: 50%; color: #fff; font-weight: 600; font-size: 12px;
+  display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0;
+}
+.pill { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: 11px; background: var(--ch-surface-2); color: var(--ch-muted); }
+.pill.a { background: #e7f8ee; color: #137a3b; }
+.pill.b { background: #eef0ff; color: #4338ca; }
+.pill.c { background: #fdecec; color: #b42318; }
+html.dark .pill.a { background: #12321f; color: #6fdc9b; }
+html.dark .pill.b { background: #24224a; color: #b3adff; }
+html.dark .pill.c { background: #3a1616; color: #ff9b91; }
+pre.wrap { white-space: pre-wrap; word-break: break-word; margin: 0; font-family: inherit; }

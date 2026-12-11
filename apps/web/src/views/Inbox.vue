@@ -1,0 +1,216 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { Search } from '@element-plus/icons-vue';
+import { api, type Page } from '../api';
+import { session } from '../session';
+import { t } from '../i18n';
+import { timeAgo, initials, hue } from '../format';
+import ConversationPane from '../components/ConversationPane.vue';
+
+export interface ConvItem {
+  id: string;
+  number: number;
+  channelKind: string;
+  subject: string | null;
+  status: string;
+  priority: string;
+  assignee: { id: string; name: string } | null;
+  customer: { id: string; name: string | null; email: string | null };
+  intent: string | null;
+  aiTier: string | null;
+  needsHuman: boolean;
+  tags: string[];
+  preview: string | null;
+  lastMessageAt: string;
+}
+
+const route = useRoute();
+const router = useRouter();
+const selectedId = computed(() => (route.params.id as string) || '');
+
+/** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
+const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, tag: '', q: '' });
+const list = ref<ConvItem[]>([]);
+const total = ref(0);
+const page = ref(1);
+const loading = ref(false);
+const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number } | null>(null);
+
+async function load(reset = true) {
+  if (reset) page.value = 1;
+  loading.value = true;
+  try {
+    const res = await api.get<Page<ConvItem>>('/conversations', {
+      storeId: session.storeId,
+      status: filter.status === 'all' ? undefined : filter.status,
+      assignee: filter.assignee === 'all' ? undefined : filter.assignee,
+      needsHuman: filter.needsHuman || undefined,
+      tag: filter.tag || undefined,
+      q: filter.q || undefined,
+      page: page.value,
+      pageSize: 30,
+    });
+    list.value = reset ? res.data : [...list.value, ...res.data];
+    total.value = res.total;
+  } finally {
+    loading.value = false;
+  }
+  counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
+}
+
+function more() {
+  page.value++;
+  void load(false);
+}
+
+function open(id: string) {
+  router.push({ name: 'inbox', params: { id } });
+}
+
+let searchTimer: ReturnType<typeof setTimeout> | undefined;
+watch(() => filter.q, () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => load(), 300);
+});
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.tag], () => load());
+
+function folder(kind: 'mine' | 'unassigned' | 'all' | 'human') {
+  filter.needsHuman = kind === 'human';
+  filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
+  filter.status = 'open';
+}
+const activeFolder = computed(() => (filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
+
+// Live updates (SSE). Events are hints: refetch the list, the open conversation listens too.
+const paneKey = ref(0);
+const liveTick = ref(0);
+let es: EventSource | null = null;
+let reloadTimer: ReturnType<typeof setTimeout> | undefined;
+function connect() {
+  es?.close();
+  es = new EventSource(`/v1/events/stream?storeId=${encodeURIComponent(session.storeId)}`);
+  const onEvent = (ev: MessageEvent) => {
+    const data = JSON.parse(ev.data) as { conversationId: string; type: string };
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => load(), 400);
+    if (data.conversationId === selectedId.value) liveTick.value++;
+    if (data.type === 'message.created' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+      new Notification('ChatHound', { body: t('New activity in a conversation') });
+    }
+  };
+  for (const type of ['conversation.created', 'conversation.updated', 'message.created', 'message.updated', 'ai.draft_ready']) es.addEventListener(type, onEvent);
+}
+
+onMounted(() => {
+  void load();
+  connect();
+  if ('Notification' in window && Notification.permission === 'default') void Notification.requestPermission().catch(() => {});
+});
+onBeforeUnmount(() => es?.close());
+
+function onChanged() {
+  void load();
+}
+const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
+</script>
+
+<template>
+  <div class="inbox" :class="{ 'has-selection': !!selectedId }">
+    <aside class="folders">
+      <div class="folders-title">{{ t('Conversations') }}</div>
+      <button :class="{ on: activeFolder === 'mine' }" @click="folder('mine')">
+        {{ t('Mine') }} <span class="count">{{ counts?.mine ?? '' }}</span>
+      </button>
+      <button :class="{ on: activeFolder === 'unassigned' }" @click="folder('unassigned')">
+        {{ t('Unassigned') }} <span class="count">{{ counts?.unassigned ?? '' }}</span>
+      </button>
+      <button :class="{ on: activeFolder === 'all' }" @click="folder('all')">
+        {{ t('All') }} <span class="count">{{ counts?.byStatus.open ?? '' }}</span>
+      </button>
+      <button :class="{ on: activeFolder === 'human' }" @click="folder('human')">
+        {{ t('Needs human') }} <span class="count warn">{{ counts?.needsHuman || '' }}</span>
+      </button>
+      <div class="folders-title" style="margin-top: 16px">{{ t('Status') }}</div>
+      <button v-for="s in ['open', 'pending', 'snoozed', 'resolved', 'all']" :key="s" :class="{ on: filter.status === s }" @click="filter.status = s">
+        {{ t(`status.${s}`) }} <span class="count">{{ s !== 'all' ? (counts?.byStatus[s] ?? '') : '' }}</span>
+      </button>
+      <template v-if="filter.tag">
+        <div class="folders-title" style="margin-top: 16px">{{ t('Tag') }}</div>
+        <el-tag closable @close="filter.tag = ''">{{ filter.tag }}</el-tag>
+      </template>
+    </aside>
+
+    <section class="list">
+      <div class="list-head">
+        <el-input v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, #number')" clearable />
+      </div>
+      <div v-loading="loading && !list.length" class="items">
+        <div v-for="c in list" :key="c.id" class="item" :class="{ on: c.id === selectedId }" @click="open(c.id)">
+          <div class="avatar" :style="{ background: hue(c.customer.email ?? c.customer.id) }">{{ initials(c.customer.name ?? c.customer.email) }}</div>
+          <div class="grow">
+            <div class="row">
+              <span class="name ellipsis grow">{{ c.customer.name || c.customer.email || t('Visitor') }}</span>
+              <span class="muted small">{{ timeAgo(c.lastMessageAt) }}</span>
+            </div>
+            <div class="subject ellipsis">
+              <span class="muted">#{{ c.number }}</span> {{ c.subject || '' }}
+            </div>
+            <div class="preview ellipsis muted">{{ c.preview }}</div>
+            <div class="row meta">
+              <span class="pill">{{ c.channelKind === 'email' ? t('Email') : t('Chat') }}</span>
+              <span v-if="c.aiTier" class="pill" :class="tierClass(c.aiTier)" :title="c.intent ?? ''">{{ c.intent ? t(`intent.${c.intent}`) : '' }} · {{ c.aiTier }}</span>
+              <span v-if="c.needsHuman" class="pill c">{{ t('Needs human') }}</span>
+              <span v-if="c.priority === 'high' || c.priority === 'urgent'" class="pill c">{{ t(`priority.${c.priority}`) }}</span>
+              <span v-for="tag in c.tags.slice(0, 2)" :key="tag" class="pill" @click.stop="filter.tag = tag">#{{ tag }}</span>
+              <span class="grow" />
+              <span v-if="c.assignee" class="muted small ellipsis" style="max-width: 80px">{{ c.assignee.name }}</span>
+            </div>
+          </div>
+        </div>
+        <el-empty v-if="!loading && !list.length" :description="t('No conversations here')" :image-size="80" />
+        <div v-if="list.length < total" class="more"><el-button text @click="more">{{ t('Load more') }}</el-button></div>
+      </div>
+    </section>
+
+    <section class="pane">
+      <ConversationPane v-if="selectedId" :id="selectedId" :key="`${selectedId}-${paneKey}`" :live="liveTick" @changed="onChanged" @back="router.push('/inbox')" />
+      <div v-else class="empty-pane">
+        <el-empty :description="t('Select a conversation')" />
+      </div>
+    </section>
+  </div>
+</template>
+
+<style scoped>
+.inbox { display: flex; height: 100%; }
+.folders { width: 190px; border-right: 1px solid var(--ch-border); background: var(--ch-surface); padding: 14px 10px; flex-shrink: 0; overflow: auto; }
+.folders-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ch-muted); margin: 4px 8px 6px; }
+.folders button { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: 0; padding: 7px 10px; border-radius: 6px; color: var(--ch-text); cursor: pointer; font-size: 13px; text-align: left; }
+.folders button:hover { background: var(--ch-surface-2); }
+.folders button.on { background: var(--ch-brand-soft); color: var(--ch-brand); font-weight: 600; }
+.count { font-size: 11px; color: var(--ch-muted); }
+.count.warn { color: #d93026; font-weight: 600; }
+.list { width: 340px; border-right: 1px solid var(--ch-border); display: flex; flex-direction: column; flex-shrink: 0; background: var(--ch-surface); }
+.list-head { padding: 12px; border-bottom: 1px solid var(--ch-border); }
+.items { flex: 1; overflow: auto; }
+.item { display: flex; gap: 10px; padding: 12px; border-bottom: 1px solid var(--ch-border); cursor: pointer; border-left: 3px solid transparent; }
+.item:hover { background: var(--ch-surface-2); }
+.item.on { background: var(--ch-brand-soft); border-left-color: var(--ch-brand); }
+.name { font-weight: 600; }
+.subject { font-size: 13px; margin-top: 2px; }
+.preview { font-size: 12px; margin-top: 2px; }
+.meta { margin-top: 6px; gap: 4px; flex-wrap: wrap; }
+.more { text-align: center; padding: 8px; }
+.pane { flex: 1; min-width: 0; display: flex; }
+.empty-pane { flex: 1; display: flex; align-items: center; justify-content: center; }
+@media (max-width: 1100px) {
+  .folders { display: none; }
+}
+@media (max-width: 760px) {
+  .list { width: 100%; }
+  .pane { display: none; }
+  .has-selection .list { display: none; }
+  .has-selection .pane { display: flex; }
+}
+</style>

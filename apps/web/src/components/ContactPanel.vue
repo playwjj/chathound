@@ -1,0 +1,167 @@
+<script setup lang="ts">
+import { onMounted, ref, watch } from 'vue';
+import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
+import { Refresh, CircleCheck, Warning, Link } from '@element-plus/icons-vue';
+import { api, errorText } from '../api';
+import { can } from '../session';
+import { t } from '../i18n';
+import { dateTime, money, timeAgo, usd } from '../format';
+
+const props = defineProps<{ conversation: any }>();
+const emit = defineEmits<{ changed: [] }>();
+const router = useRouter();
+
+const customer = ref<any>(null);
+const cost = ref<{ runs: number; cost: number; promptTokens: number; completionTokens: number } | null>(null);
+const refreshing = ref(false);
+const tagInput = ref('');
+const note = ref('');
+const open = ref(['conv', 'orders', 'contact']);
+
+async function load() {
+  customer.value = await api.get(`/customers/${props.conversation.customer.id}`);
+  note.value = customer.value.note ?? '';
+  cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
+}
+onMounted(load);
+watch(() => props.conversation.id, load);
+
+async function refreshOrders() {
+  refreshing.value = true;
+  try {
+    customer.value.orders = await api.post(`/customers/${customer.value.id}/refresh-orders`);
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    refreshing.value = false;
+  }
+}
+async function addTag() {
+  const tag = tagInput.value.trim();
+  tagInput.value = '';
+  if (!tag) return;
+  await setTags([...props.conversation.tags, tag]);
+}
+async function setTags(tags: string[]) {
+  try {
+    await api.patch(`/conversations/${props.conversation.id}`, { tags });
+    emit('changed');
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+async function setPriority(priority: string) {
+  await api.patch(`/conversations/${props.conversation.id}`, { priority });
+  emit('changed');
+}
+async function saveNote() {
+  if (note.value === (customer.value.note ?? '')) return;
+  try {
+    await api.patch(`/customers/${customer.value.id}`, { note: note.value });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s === 'partially_fulfilled' ? 'warning' : 'info');
+</script>
+
+<template>
+  <aside class="panel">
+    <template v-if="customer">
+      <div class="who">
+        <div class="name">{{ customer.name || t('Visitor') }}</div>
+        <div class="muted small">{{ customer.email || t('No verified email') }}</div>
+        <div class="row small" style="margin-top: 4px">
+          <span v-if="customer.verified" class="ok"><el-icon><CircleCheck /></el-icon> {{ t('Verified') }}</span>
+          <span v-else class="warn" :title="t('Anonymous visitors never get order details from the AI.')"><el-icon><Warning /></el-icon> {{ t('Not verified') }}</span>
+        </div>
+        <div v-for="i in customer.identities.filter((x: any) => x.kind === 'email_claim')" :key="i.value" class="muted small">{{ t('Left email (unverified)') }}: {{ i.value }}</div>
+      </div>
+
+      <el-collapse v-model="open">
+        <el-collapse-item :title="t('Conversation')" name="conv">
+          <div class="kv"><span>{{ t('Priority') }}</span>
+            <el-select :model-value="conversation.priority" size="small" style="width: 110px" :disabled="!can('inbox.manage')" @update:model-value="setPriority($event as string)">
+              <el-option v-for="p in ['low', 'normal', 'high', 'urgent']" :key="p" :label="t(`priority.${p}`)" :value="p" />
+            </el-select>
+          </div>
+          <div class="kv"><span>{{ t('Intent') }}</span><span>{{ conversation.intent ? t(`intent.${conversation.intent}`) : '—' }}</span></div>
+          <div class="kv"><span>{{ t('AI tier') }}</span><span><span v-if="conversation.aiTier" class="pill" :class="conversation.aiTier.toLowerCase()">{{ conversation.aiTier }}</span><span v-else>—</span>
+            <span v-if="conversation.intentConfidence !== null" class="muted small"> {{ Math.round(conversation.intentConfidence * 100) }}%</span></span>
+          </div>
+          <div class="kv"><span>{{ t('Language') }}</span><span>{{ conversation.language || '—' }}</span></div>
+          <div v-if="cost && cost.runs" class="kv"><span>{{ t('AI cost') }}</span><span :title="`${cost.promptTokens} + ${cost.completionTokens} tokens`">{{ usd(cost.cost) }} · {{ cost.runs }} {{ t('runs') }}</span></div>
+          <div class="kv"><span>{{ t('Created') }}</span><span>{{ dateTime(conversation.createdAt) }}</span></div>
+          <div class="tags">
+            <el-tag v-for="tag in conversation.tags" :key="tag" size="small" :closable="can('inbox.manage')" @close="setTags(conversation.tags.filter((x: string) => x !== tag))">{{ tag }}</el-tag>
+            <el-input v-if="can('inbox.manage')" v-model="tagInput" size="small" :placeholder="t('+ tag')" style="width: 90px" @keydown.enter="addTag" @blur="addTag" />
+          </div>
+        </el-collapse-item>
+
+        <el-collapse-item name="orders">
+          <template #title>
+            <span class="grow">{{ t('Orders') }} ({{ customer.orders.length }})</span>
+          </template>
+          <div class="row" style="justify-content: flex-end; margin-bottom: 6px">
+            <el-button size="small" text :icon="Refresh" :loading="refreshing" :disabled="!customer.verified" @click="refreshOrders">{{ t('Refresh from store') }}</el-button>
+          </div>
+          <div v-if="!customer.orders.length" class="muted small">{{ customer.verified ? t('No orders found for this customer.') : t('Orders are shown for verified customers only.') }}</div>
+          <div v-for="o in customer.orders" :key="o.id" class="order">
+            <div class="row">
+              <b class="grow">{{ o.number }}</b>
+              <span>{{ money(o.total, o.currency) }}</span>
+            </div>
+            <div class="row small" style="flex-wrap: wrap; margin: 4px 0">
+              <el-tag size="small" :type="o.status === 'cancelled' ? 'danger' : 'info'">{{ o.status }}</el-tag>
+              <el-tag v-if="o.financialStatus" size="small" type="info">{{ o.financialStatus }}</el-tag>
+              <el-tag v-if="o.fulfillmentStatus" size="small" :type="fulfillmentType(o.fulfillmentStatus)">{{ o.fulfillmentStatus }}</el-tag>
+            </div>
+            <div class="muted small">{{ dateTime(o.placedAt) }}</div>
+            <ul class="lines small">
+              <li v-for="(l, i) in o.lineItems.slice(0, 5)" :key="i">{{ l.quantity }} × {{ l.title }}</li>
+            </ul>
+            <div v-for="(tr, i) in o.tracking" :key="i" class="small">
+              🚚 {{ tr.carrier }} <a v-if="tr.url" :href="tr.url" target="_blank" rel="noopener noreferrer">{{ tr.number }}</a><span v-else>{{ tr.number }}</span>
+              <span v-if="tr.status" class="muted"> · {{ tr.status }}</span>
+            </div>
+            <a v-if="o.adminUrl" :href="o.adminUrl" target="_blank" rel="noopener noreferrer" class="small"><el-icon><Link /></el-icon> {{ t('Open in store admin') }}</a>
+          </div>
+        </el-collapse-item>
+
+        <el-collapse-item :title="t('Previous conversations')" name="history">
+          <div v-for="c in customer.conversations.filter((x: any) => x.id !== conversation.id)" :key="c.id" class="hist" @click="router.push(`/inbox/${c.id}`)">
+            <div class="row"><span class="grow ellipsis">#{{ c.number }} {{ c.subject }}</span><span class="muted small">{{ timeAgo(c.lastMessageAt) }}</span></div>
+            <span class="pill">{{ t(`status.${c.status}`) }}</span>
+          </div>
+          <div v-if="customer.conversations.length <= 1" class="muted small">{{ t('None') }}</div>
+        </el-collapse-item>
+
+        <el-collapse-item :title="t('Contact')" name="contact">
+          <div class="kv"><span>{{ t('Phone') }}</span><span>{{ customer.phone || '—' }}</span></div>
+          <div class="kv"><span>{{ t('Customer since') }}</span><span>{{ dateTime(customer.createdAt) }}</span></div>
+          <el-input v-model="note" type="textarea" :rows="3" :placeholder="t('Notes about this customer')" :disabled="!can('customers.write')" @blur="saveNote" />
+        </el-collapse-item>
+      </el-collapse>
+    </template>
+  </aside>
+</template>
+
+<style scoped>
+.panel { width: 300px; border-left: 1px solid var(--ch-border); background: var(--ch-surface); overflow: auto; flex-shrink: 0; padding: 0 14px 20px; }
+.who { padding: 16px 0 10px; border-bottom: 1px solid var(--ch-border); }
+.name { font-weight: 600; font-size: 16px; }
+.ok { color: #1a9e55; display: inline-flex; gap: 4px; align-items: center; }
+.warn { color: #c27c0e; display: inline-flex; gap: 4px; align-items: center; }
+.kv { display: flex; justify-content: space-between; align-items: center; padding: 4px 0; font-size: 13px; gap: 8px; }
+.kv > span:first-child { color: var(--ch-muted); }
+.tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.order { border: 1px solid var(--ch-border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
+.lines { margin: 4px 0; padding-left: 16px; }
+.hist { padding: 6px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; font-size: 13px; }
+:deep(.el-collapse-item__header) { background: transparent; font-weight: 600; }
+:deep(.el-collapse-item__wrap) { background: transparent; }
+@media (max-width: 1280px) {
+  .panel { display: none; }
+}
+</style>

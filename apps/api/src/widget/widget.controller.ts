@@ -88,7 +88,7 @@ export class WidgetController {
         .catch(() => {});
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
-    req.on('close', () => {
+    res.on('close', () => {
       clearInterval(ping);
       unsubscribe();
     });

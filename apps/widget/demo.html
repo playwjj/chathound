@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>ChatHound widget demo</title>
+  <style>
+    body { font-family: Georgia, serif; max-width: 640px; margin: 40px auto; padding: 0 16px; color: #333; }
+    button { margin-right: 8px; }
+  </style>
+</head>
+<body>
+  <h1>Demo store</h1>
+  <p>Store CSS on this page should not affect the widget (it is mounted in a Shadow DOM).</p>
+  <p>
+    <button onclick="ChatHound.open()">ChatHound.open()</button>
+    <button onclick="ChatHound.close()">ChatHound.close()</button>
+    <button onclick="ChatHound.identify({ name: 'Ada', email: 'ada@example.com' })">identify()</button>
+  </p>
+
+  <!--
+    Pointing this page at a running ChatHound server:
+    - The widget derives its API base from the ORIGIN of this script's src. Loading
+      ./dist/widget.js from a static server therefore calls THAT server, which has no API.
+      Instead change src to the API, which serves apps/widget/dist at /widget
+      (WIDGET_DIR, default ../widget/dist), e.g.
+        <script src="http://localhost:3000/widget/widget.js" data-channel="wg_..." async></script>
+      (use your API's host/port; run `pnpm --filter @chathound/widget build` first).
+    - Replace wg_REPLACE_ME with the widget channel's public key (shown in the snippet
+      for the Website widget channel in the dashboard).
+    - If the channel has allowed origins configured, add this page's origin
+      (e.g. http://localhost:5500); otherwise /config returns 403 and nothing renders.
+    - Serve this file over http (e.g. `npx serve apps/widget`), not file://.
+  -->
+  <script src="./dist/widget.js" data-channel="wg_REPLACE_ME" async></script>
+</body>
+</html>

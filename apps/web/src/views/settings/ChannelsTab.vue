@@ -1,0 +1,152 @@
+<script setup lang="ts">
+import { onMounted, reactive, ref } from 'vue';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { api, errorText } from '../../api';
+import { session } from '../../session';
+import { t } from '../../i18n';
+
+const channels = ref<any[]>([]);
+const editing = ref<any>(null);
+const form = reactive<any>({});
+const secretShown = ref<string | null>(null);
+
+async function load() {
+  channels.value = await api.get('/channels', { storeId: session.storeId });
+}
+onMounted(load);
+
+function edit(c?: any, kind?: 'email' | 'widget') {
+  editing.value = c ?? { kind };
+  const s = c?.settings ?? {};
+  Object.assign(form, {
+    name: c?.name ?? (kind === 'email' ? t('Support email') : t('Website chat')),
+    isActive: c?.isActive ?? true,
+    address: s.address ?? '',
+    fromName: s.fromName ?? '',
+    signature: s.signature ?? '',
+    smtpHost: s.smtp?.host ?? '',
+    smtpPort: s.smtp?.port ?? 587,
+    smtpSecure: s.smtp?.secure ?? false,
+    smtpUser: s.smtp?.username ?? '',
+    smtpPassword: '',
+    color: s.color ?? '#4f46e5',
+    position: s.position ?? 'right',
+    greeting: s.greeting ?? t('Hi! How can we help you today?'),
+    allowedOrigins: (s.allowedOrigins ?? []).join('\n'),
+    requireEmail: s.requireEmail ?? false,
+    offlineMode: s.offlineMode ?? 'message',
+  });
+}
+
+async function save() {
+  const kind = editing.value.kind;
+  const settings =
+    kind === 'email'
+      ? { address: form.address, fromName: form.fromName, signature: form.signature, smtp: form.smtpHost ? { host: form.smtpHost, port: Number(form.smtpPort), secure: form.smtpSecure, username: form.smtpUser } : null }
+      : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode };
+  const secrets = form.smtpPassword ? { smtpPassword: form.smtpPassword } : undefined;
+  try {
+    if (editing.value.id) {
+      await api.patch(`/channels/${editing.value.id}`, { name: form.name, isActive: form.isActive, settings, secrets });
+    } else {
+      const c = await api.post(`/stores/${session.storeId}/channels`, { kind, name: form.name, settings, secrets });
+      if (c.inboundSecret) secretShown.value = c.inboundSecret;
+    }
+    editing.value = null;
+    await load();
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+async function rotate(c: any) {
+  await ElMessageBox.confirm(t('The current inbound secret stops working. Continue?'), { type: 'warning' });
+  secretShown.value = (await api.post(`/channels/${c.id}/rotate-inbound-secret`)).inboundSecret;
+}
+async function testSmtp(c: any) {
+  const r = await api.post(`/channels/${c.id}/test-smtp`);
+  if (r.ok) ElMessage.success(t('SMTP connection works'));
+  else ElMessage.error(r.error);
+}
+function copy(text: string) {
+  void navigator.clipboard.writeText(text).then(() => ElMessage.success(t('Copied')));
+}
+</script>
+
+<template>
+  <div>
+    <div class="row" style="margin-bottom: 16px">
+      <h1 class="grow" style="margin: 0">{{ t('Channels') }}</h1>
+      <el-button @click="edit(undefined, 'email')">{{ t('Add email') }}</el-button>
+      <el-button type="primary" @click="edit(undefined, 'widget')">{{ t('Add website chat') }}</el-button>
+    </div>
+    <el-alert v-if="secretShown" type="success" :closable="true" style="margin-bottom: 12px" @close="secretShown = null">
+      <template #title>{{ t('Inbound secret (shown once, copy it now):') }} <code>{{ secretShown }}</code> <el-button size="small" text @click="copy(secretShown!)">{{ t('Copy') }}</el-button></template>
+    </el-alert>
+    <div v-for="c in channels" :key="c.id" class="card ch">
+      <div class="row">
+        <b class="grow">{{ c.name }} <span class="pill">{{ c.kind === 'email' ? t('Email') : t('Website chat') }}</span> <el-tag v-if="!c.isActive" size="small" type="info">{{ t('Off') }}</el-tag></b>
+        <el-button v-if="c.kind === 'email'" size="small" @click="testSmtp(c)">{{ t('Test SMTP') }}</el-button>
+        <el-button v-if="c.kind === 'email'" size="small" @click="rotate(c)">{{ t('New inbound secret') }}</el-button>
+        <el-button size="small" @click="edit(c)">{{ t('Edit') }}</el-button>
+      </div>
+      <template v-if="c.kind === 'email'">
+        <div class="small muted" style="margin-top: 8px">{{ t('Support address') }}: {{ c.settings.address || '—' }} · SMTP: {{ c.settings.smtp?.host || t('not set') }}</div>
+        <div class="small" style="margin-top: 6px">{{ t('Forward incoming mail (raw message, Content-Type: message/rfc822) to') }}:</div>
+        <div class="row"><code class="code grow">POST {{ c.inbound.url }}</code><el-button size="small" text @click="copy(c.inbound.url)">{{ t('Copy') }}</el-button></div>
+        <div class="small muted">Authorization: Bearer &lt;{{ t('inbound secret') }}&gt;</div>
+      </template>
+      <template v-else>
+        <div class="small" style="margin-top: 8px">{{ t('Paste this before </body> on your store theme:') }}</div>
+        <div class="row"><code class="code grow">{{ c.snippet }}</code><el-button size="small" text @click="copy(c.snippet)">{{ t('Copy') }}</el-button></div>
+      </template>
+    </div>
+    <el-empty v-if="!channels.length" :description="t('Add an email address or website chat to receive conversations.')" />
+
+    <el-dialog :model-value="!!editing" :title="editing?.kind === 'email' ? t('Email channel') : t('Website chat')" width="620px" @close="editing = null">
+      <el-form label-position="top">
+        <el-form-item :label="t('Name')"><el-input v-model="form.name" /></el-form-item>
+        <el-form-item v-if="editing?.id"><el-checkbox v-model="form.isActive">{{ t('Active') }}</el-checkbox></el-form-item>
+        <template v-if="editing?.kind === 'email'">
+          <el-form-item :label="t('Support address (customers write to it)')"><el-input v-model="form.address" placeholder="support@yourstore.com" /></el-form-item>
+          <el-form-item :label="t('Sender name')"><el-input v-model="form.fromName" /></el-form-item>
+          <el-form-item :label="t('Signature')"><el-input v-model="form.signature" type="textarea" :rows="2" /></el-form-item>
+          <h4>{{ t('Outgoing mail (your SMTP server)') }}</h4>
+          <div class="row">
+            <el-form-item :label="t('Host')" class="grow"><el-input v-model="form.smtpHost" placeholder="smtp.example.com" /></el-form-item>
+            <el-form-item :label="t('Port')" style="width: 90px"><el-input v-model="form.smtpPort" /></el-form-item>
+            <el-form-item label="TLS" style="width: 60px"><el-switch v-model="form.smtpSecure" /></el-form-item>
+          </div>
+          <div class="row">
+            <el-form-item :label="t('Username')" class="grow"><el-input v-model="form.smtpUser" /></el-form-item>
+            <el-form-item :label="t('Password')" class="grow"><el-input v-model="form.smtpPassword" type="password" show-password :placeholder="editing?.secrets?.smtpPassword || ''" /></el-form-item>
+          </div>
+          <p class="muted small">{{ t('Set up SPF and DKIM for your domain with your mail provider so replies are delivered.') }}</p>
+        </template>
+        <template v-else>
+          <div class="row">
+            <el-form-item :label="t('Brand color')"><el-color-picker v-model="form.color" /></el-form-item>
+            <el-form-item :label="t('Position')">
+              <el-radio-group v-model="form.position"><el-radio-button value="left">{{ t('Left') }}</el-radio-button><el-radio-button value="right">{{ t('Right') }}</el-radio-button></el-radio-group>
+            </el-form-item>
+          </div>
+          <el-form-item :label="t('Greeting')"><el-input v-model="form.greeting" /></el-form-item>
+          <el-form-item><el-checkbox v-model="form.requireEmail">{{ t('Ask for an email before chatting') }}</el-checkbox></el-form-item>
+          <el-form-item :label="t('Outside business hours')">
+            <el-radio-group v-model="form.offlineMode"><el-radio value="message">{{ t('Collect a message and email') }}</el-radio><el-radio value="hide">{{ t('Hide the widget') }}</el-radio></el-radio-group>
+          </el-form-item>
+          <el-form-item :label="t('Allowed websites (one origin per line, empty = any)')"><el-input v-model="form.allowedOrigins" type="textarea" :rows="2" placeholder="https://yourstore.com" /></el-form-item>
+        </template>
+      </el-form>
+      <template #footer>
+        <el-button @click="editing = null">{{ t('Cancel') }}</el-button>
+        <el-button type="primary" @click="save">{{ t('Save') }}</el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.ch { margin-bottom: 12px; }
+.code { display: block; background: var(--ch-surface-2); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: nowrap; }
+h4 { margin: 8px 0; }
+</style>

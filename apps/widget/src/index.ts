@@ -1,25 +1,60 @@
-// ChatHound embeddable widget loader (skeleton).
+// ChatHound embeddable chat widget.
 // Usage on a store page:
-//   <script src="https://your-chathound.example/widget/widget.js" data-store="STORE_ID" async></script>
-// The real chat UI lands in M5 (see docs/plan.md).
+//   <script src="https://your-chathound.example/widget/widget.js" data-channel="wg_xxx" async></script>
+import { Api, type WidgetConfig } from './api';
+import { Widget, type Identity } from './widget';
 
-interface ChatHoundConfig {
-  storeId: string;
-  apiBase: string;
+interface ChatHoundApi {
+  open(): void;
+  close(): void;
+  identify(p: Identity): void;
 }
 
-function readConfig(): ChatHoundConfig | null {
-  const script = document.currentScript as HTMLScriptElement | null;
-  const storeId = script?.dataset.store;
-  if (!script || !storeId) return null;
-  return { storeId, apiBase: new URL(script.src).origin };
+declare global {
+  interface Window {
+    ChatHound?: ChatHoundApi;
+  }
 }
 
-const config = readConfig();
-if (config) {
-  // Placeholder: mount point only, no UI yet.
-  const host = document.createElement('div');
-  host.id = 'chathound-widget';
-  host.dataset.store = config.storeId;
-  document.body.appendChild(host);
-}
+(function boot() {
+  if (window.ChatHound || document.getElementById('chathound-widget')) return; // already loaded
+
+  const script = (document.currentScript as HTMLScriptElement | null) ?? document.querySelector<HTMLScriptElement>('script[data-channel]');
+  const key = script?.dataset.channel;
+  if (!script || !key) return;
+  let apiBase: string;
+  try {
+    apiBase = new URL(script.src, location.href).origin;
+  } catch {
+    return;
+  }
+
+  let widget: Widget | null = null;
+  let queue: Array<(w: Widget) => void> = [];
+  const call = (fn: (w: Widget) => void) => (widget ? fn(widget) : queue.push(fn));
+  window.ChatHound = {
+    open: () => call((w) => w.open()),
+    close: () => call((w) => w.close()),
+    identify: (p) => call((w) => w.identify(p)),
+  };
+
+  const api = new Api(`${apiBase}/v1/widget/${encodeURIComponent(key)}`, `chathound:${key}`);
+  const domReady = new Promise<void>((resolve) => {
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => resolve(), { once: true });
+    else resolve();
+  });
+
+  api
+    .req<WidgetConfig>('GET', '/config')
+    .then(async (cfg) => {
+      // origin_not_allowed (403) or any other failure lands in catch: render nothing.
+      if (!cfg || (!cfg.online && cfg.offlineMode === 'hide')) return;
+      await domReady;
+      const w = new Widget(cfg, api, key);
+      w.mount();
+      widget = w;
+      for (const fn of queue) fn(w);
+      queue = [];
+    })
+    .catch(() => {});
+})();

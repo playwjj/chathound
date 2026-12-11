@@ -107,7 +107,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   if (existsSync(resolve(webDir, 'index.html'))) {
     app.use(express.static(webDir, { index: false, maxAge: '1h' }));
     app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz') return next();
+      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz' || req.path === '/metrics') return next();
       res.sendFile(resolve(webDir, 'index.html'));
     });
   }

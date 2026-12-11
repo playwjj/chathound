@@ -10,13 +10,17 @@ const props = defineProps<{ days: number }>();
 const router = useRouter();
 const r = ref<any>(null);
 const comments = ref<any[]>([]);
+const teams = ref<Array<{ id: string; name: string }>>([]);
+const teamId = ref('');
+const teamName = (id: string | null) => (id ? (teams.value.find((x) => x.id === id)?.name ?? '—') : t('No team'));
 
 async function load() {
-  const q = { storeId: session.storeId, from: new Date(Date.now() - props.days * 86400_000).toISOString() };
+  if (!teams.value.length) teams.value = await api.get<Array<{ id: string; name: string }>>('/teams').catch(() => []);
+  const q = { storeId: session.storeId, teamId: teamId.value || undefined, from: new Date(Date.now() - props.days * 86400_000).toISOString() };
   [r.value, comments.value] = await Promise.all([api.get('/reports/team', q), api.get('/reports/csat-comments', q)]);
 }
 onMounted(load);
-watch(() => props.days, load);
+watch(() => [props.days, teamId.value], load);
 
 function dur(min: number | null) {
   if (min === null) return '—';
@@ -29,6 +33,11 @@ const maxDay = computed(() => Math.max(1, ...(r.value?.daily ?? []).map((d: any)
 
 <template>
   <div v-if="r">
+    <div v-if="teams.length" class="row" style="margin-bottom: 10px">
+      <el-select v-model="teamId" clearable :placeholder="t('All teams')" size="small" style="width: 200px">
+        <el-option v-for="tm in teams" :key="tm.id" :label="tm.name" :value="tm.id" />
+      </el-select>
+    </div>
     <div class="tiles">
       <div class="card tile"><div class="muted small">{{ t('New conversations') }}</div><div class="big">{{ r.conversations.created }}</div></div>
       <div class="card tile"><div class="muted small">{{ t('Resolved') }}</div><div class="big">{{ r.conversations.resolved }}</div></div>
@@ -46,6 +55,14 @@ const maxDay = computed(() => Math.max(1, ...(r.value?.daily ?? []).map((d: any)
           <span class="day small muted">{{ d.day.slice(5) }}</span>
           <div class="bar-track"><div class="bar" :style="{ width: `${(d.created / maxDay) * 100}%` }" /></div>
           <span class="small val">{{ d.created }} / {{ d.resolved }}</span>
+        </div>
+      </div>
+      <div v-if="teams.length && !teamId" class="card">
+        <h3>{{ t('By team') }}</h3>
+        <div v-for="tb in r.conversations.byTeam" :key="tb.teamId ?? '-'" class="bar-row">
+          <span class="day small ellipsis" style="width: 110px">{{ teamName(tb.teamId) }}</span>
+          <div class="bar-track"><div class="bar" :style="{ width: `${r.conversations.created ? (tb.created / r.conversations.created) * 100 : 0}%` }" /></div>
+          <span class="small val">{{ tb.created }} / {{ tb.resolved }}</span>
         </div>
       </div>
       <div class="card">

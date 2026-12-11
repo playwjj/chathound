@@ -17,6 +17,7 @@ export interface ConvItem {
   status: string;
   priority: string;
   assignee: { id: string; name: string } | null;
+  team: { id: string; name: string } | null;
   customer: { id: string; name: string | null; email: string | null };
   intent: string | null;
   aiTier: string | null;
@@ -32,7 +33,10 @@ const router = useRouter();
 const selectedId = computed(() => (route.params.id as string) || '');
 
 /** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
-const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, mentioned: false, tag: '', q: '' });
+const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', q: '' });
+type Team = { id: string; name: string; openConversations: number; members: Array<{ id: string; name: string }> };
+const teams = ref<Team[]>([]);
+const myTeams = computed(() => teams.value.filter((tm) => tm.members.some((m) => m.id === session.me?.id)));
 const list = ref<ConvItem[]>([]);
 const total = ref(0);
 const page = ref(1);
@@ -52,6 +56,7 @@ async function load(reset = true) {
       mentioned: filter.mentioned ? 'me' : undefined,
       ...(filter.mentioned && { status: undefined }),
       tag: filter.tag || undefined,
+      teamId: filter.team || undefined,
       q: filter.q || undefined,
       page: page.value,
       pageSize: 30,
@@ -63,6 +68,7 @@ async function load(reset = true) {
   }
   counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
   topTags.value = await api.get('/conversations/tags', { storeId: session.storeId });
+  teams.value = await api.get<Team[]>('/teams').catch(() => []);
 }
 
 // ---- multi-select and bulk actions
@@ -152,15 +158,21 @@ watch(() => filter.q, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => load(), 300);
 });
-watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag], () => load());
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team], () => load());
 
 function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.needsHuman = kind === 'human';
   filter.mentioned = kind === 'mentions';
   filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
   filter.status = 'open';
+  filter.team = '';
 }
-const activeFolder = computed(() => (filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
+/** A team folder: 'mine' = all my teams. */
+function teamFolder(id: string) {
+  folder('all');
+  filter.team = id;
+}
+const activeFolder = computed(() => (filter.team ? `team:${filter.team}` : filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
 
 // Live updates (SSE). Events are hints: refetch the list, the open conversation listens too.
 const paneKey = ref(0);
@@ -233,6 +245,15 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       <button :class="{ on: activeFolder === 'mentions' }" @click="folder('mentions')">
         {{ t('Mentions') }} <span class="count warn">{{ counts?.mentions || '' }}</span>
       </button>
+      <template v-if="teams.length">
+        <div class="folders-title" style="margin-top: 16px">{{ t('Teams') }}</div>
+        <button v-if="myTeams.length" :class="{ on: activeFolder === 'team:mine' }" @click="teamFolder('mine')">
+          {{ t('My teams') }} <span class="count">{{ myTeams.reduce((n, tm) => n + tm.openConversations, 0) || '' }}</span>
+        </button>
+        <button v-for="tm in teams" :key="tm.id" :class="{ on: activeFolder === `team:${tm.id}` }" @click="teamFolder(tm.id)">
+          <span class="ellipsis">{{ tm.name }}</span> <span class="count">{{ tm.openConversations || '' }}</span>
+        </button>
+      </template>
       <div class="folders-title" style="margin-top: 16px">{{ t('Status') }}</div>
       <button v-for="s in ['open', 'pending', 'snoozed', 'resolved', 'all']" :key="s" :class="{ on: filter.status === s }" @click="filter.status = s">
         {{ t(`status.${s}`) }} <span class="count">{{ s !== 'all' ? (counts?.byStatus[s] ?? '') : '' }}</span>
@@ -271,6 +292,15 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
               </el-dropdown-menu>
             </template>
           </el-dropdown>
+          <el-dropdown v-if="teams.length" size="small" trigger="click" @command="(id: string) => bulk({ teamId: id === '-' ? null : id })">
+            <el-button size="small">{{ t('Team') }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item v-for="tm in teams" :key="tm.id" :command="tm.id">{{ tm.name }}</el-dropdown-item>
+                <el-dropdown-item command="-" divided>{{ t('No team') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-input v-model="bulkTag" size="small" :placeholder="t('+ tag')" style="width: 90px" @keydown.enter="bulkTag.trim() && bulk({ addTags: [bulkTag.trim()] })" />
         </div>
       </div>
@@ -297,6 +327,7 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
               <span v-else-if="c.sla.dueAt" class="pill" :class="{ c: dueSoon(c.sla.dueAt) }" :title="t('Reply due')">⏱ {{ dueIn(c.sla.dueAt) }}</span>
               <span v-if="c.priority === 'high' || c.priority === 'urgent'" class="pill c">{{ t(`priority.${c.priority}`) }}</span>
               <span v-for="tag in c.tags.slice(0, 2)" :key="tag" class="pill" @click.stop="filter.tag = tag">#{{ tag }}</span>
+              <span v-if="c.team && filter.team !== c.team.id" class="pill">{{ c.team.name }}</span>
               <span class="grow" />
               <span v-if="c.assignee" class="muted small ellipsis" style="max-width: 80px">{{ c.assignee.name }}</span>
             </div>

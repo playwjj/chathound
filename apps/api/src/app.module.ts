@@ -11,6 +11,8 @@ import { SYSTEM_ACTOR } from './auth/actor.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
 import { AccessService } from './auth/access.service.js';
+import { TeamsService } from './teams/teams.service.js';
+import { TeamsController } from './teams/teams.controller.js';
 import { Public, RequirePermissions } from './auth/decorators.js';
 import { validatePasswordStrength } from './auth/password.js';
 import { ApiError, notFound } from './common/errors.js';
@@ -145,12 +147,14 @@ export class SystemController {
     MacrosController,
     AttachmentsController,
     EventsController,
+    TeamsController,
     ...FEATURE_CONTROLLERS,
   ],
   providers: [
     Bootstrap,
     AuthService,
     AccessService,
+    TeamsService,
     TwoFactorService,
     SettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },

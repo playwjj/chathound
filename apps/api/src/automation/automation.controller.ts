@@ -12,7 +12,7 @@ class RuleDto {
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsInt() position?: number;
   @ApiProperty({ description: 'intents, keywords, channelKinds, newConversation, orderFulfillment, outsideHours' }) @IsObject() conditions: RuleConditions;
-  @ApiProperty({ description: 'addTags, assignTo, priority, status, reply, disableAi, needsHuman, stop' }) @IsObject() actions: RuleActions;
+  @ApiProperty({ description: 'addTags, assignTo, assignTeam, priority, status, reply, disableAi, needsHuman, stop' }) @IsObject() actions: RuleActions;
 }
 class UpdateRuleDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) name?: string;

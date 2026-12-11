@@ -32,6 +32,8 @@ export interface RuleConditions {
 export interface RuleActions {
   addTags?: string[];
   assignTo?: string | null;
+  /** Hand to this team; its auto-assignment then picks a member if nobody is assigned. */
+  assignTeam?: string | null;
   priority?: 'low' | 'normal' | 'high' | 'urgent';
   status?: 'pending' | 'resolved' | 'snoozed';
   /** Send this fixed text (not AI). Supports {{customer.first_name}}, {{store.name}}. */
@@ -96,6 +98,10 @@ export class AutomationService {
     if (a.assignTo) {
       const u = await this.db.selectFrom('users').select('id').where('id', '=', a.assignTo).executeTakeFirst();
       if (!u) throw invalid('Unknown agent in assignTo');
+    }
+    if (a.assignTeam) {
+      const t = await this.db.selectFrom('teams').select('id').where('id', '=', a.assignTeam).executeTakeFirst();
+      if (!t) throw invalid('Unknown team in assignTeam');
     }
     if (a.reply !== undefined && !a.reply.trim()) throw invalid('Reply text is empty');
     if (!Object.keys(a).length) throw invalid('A rule needs at least one action');

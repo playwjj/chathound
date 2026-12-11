@@ -12,6 +12,7 @@ import { CurrentActor, type Actor } from '../auth/actor.js';
 
 class RangeQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
+  @ApiPropertyOptional({ description: 'Only conversations of this team (team report)' }) @IsOptional() @IsString() teamId?: string;
   @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() from?: Date;
   @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() to?: Date;
 }
@@ -33,7 +34,7 @@ export class ReportsController {
 
   /** Period plus the stores this actor may report on. */
   private range(actor: Actor, q: RangeQuery) {
-    return { ...this.access.scope(actor, q.storeId), ...window(q) };
+    return { ...this.access.scope(actor, q.storeId), ...window(q), ...(q.teamId && { teamId: q.teamId }) };
   }
 
   private sendCsv(res: Response, name: string, body: string) {

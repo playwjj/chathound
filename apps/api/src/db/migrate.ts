@@ -10,6 +10,7 @@ import * as m0007 from './migrations/0007_notify_prefs.js';
 import * as m0008 from './migrations/0008_attachment_owner.js';
 import * as m0009 from './migrations/0009_original_text.js';
 import * as m0010 from './migrations/0010_user_stores.js';
+import * as m0011 from './migrations/0011_teams.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -23,6 +24,7 @@ const migrations: Record<string, Migration> = {
   '0008_attachment_owner': m0008,
   '0009_original_text': m0009,
   '0010_user_stores': m0010,
+  '0011_teams': m0011,
 };
 
 class StaticProvider implements MigrationProvider {

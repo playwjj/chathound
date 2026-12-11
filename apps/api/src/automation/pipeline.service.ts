@@ -153,6 +153,7 @@ export class PipelineService implements OnApplicationShutdown {
       if (a.addTags?.length) await this.conversations.addTags(conversationId, a.addTags);
       const patch: Record<string, unknown> = {};
       if (a.assignTo !== undefined) patch.assignee_id = a.assignTo;
+      if (a.assignTeam !== undefined) patch.team_id = a.assignTeam;
       if (a.priority) patch.priority = a.priority;
       if (a.needsHuman) patch.needs_human = 1;
       if (Object.keys(patch).length) await this.conversations.systemUpdate(conversationId, patch);
@@ -167,10 +168,18 @@ export class PipelineService implements OnApplicationShutdown {
 
     // Auto-assignment for new conversations nobody (no rule) has taken.
     const autoCfg: AutoReplySettings = { ...DEFAULT_AUTO_REPLY, ...parseJson<Partial<AutoReplySettings>>(store.auto_reply, {}) };
-    if (created && autoCfg.autoAssign?.enabled) {
-      const fresh = await this.db.selectFrom('conversations').select('assignee_id').where('id', '=', conversationId).executeTakeFirst();
-      if (fresh && !fresh.assignee_id) {
-        const agent = await this.assignment.pick(conv.store_id);
+    const fresh = created
+      ? await this.db
+          .selectFrom('conversations')
+          .leftJoin('teams', 'teams.id', 'conversations.team_id')
+          .select(['conversations.assignee_id', 'conversations.team_id', 'teams.auto_assign'])
+          .where('conversations.id', '=', conversationId)
+          .executeTakeFirst()
+      : undefined;
+    // Store-wide auto-assignment, or a team (set by a rule) that assigns its own conversations.
+    if (fresh && (autoCfg.autoAssign?.enabled || (fresh.team_id && fresh.auto_assign === 1))) {
+      if (!fresh.assignee_id) {
+        const agent = await this.assignment.pick(conv.store_id, fresh.team_id);
         if (agent) {
           await this.conversations.systemUpdate(conversationId, { assignee_id: agent });
           const name = (await this.db.selectFrom('users').select('display_name').where('id', '=', agent).executeTakeFirst())?.display_name;

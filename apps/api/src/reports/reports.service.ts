@@ -20,15 +20,16 @@ function median(xs: number[]): number | null {
 export class ReportsService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  async team(q: { storeId?: string; storeIds?: string[]; from: Date; to: Date }) {
+  async team(q: { storeId?: string; storeIds?: string[]; teamId?: string; from: Date; to: Date }) {
     let convQ = this.db
       .selectFrom('conversations')
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
-      .select(['conversations.id', 'conversations.assignee_id', 'conversations.created_at', 'conversations.first_response_at', 'conversations.resolved_at', 'conversations.status', 'conversations.sla_breached_at', 'channels.kind'])
+      .select(['conversations.id', 'conversations.assignee_id', 'conversations.created_at', 'conversations.first_response_at', 'conversations.resolved_at', 'conversations.status', 'conversations.sla_breached_at', 'conversations.team_id', 'channels.kind'])
       .where('conversations.created_at', '>=', q.from)
       .where('conversations.created_at', '<', q.to);
     if (q.storeId) convQ = convQ.where('conversations.store_id', '=', q.storeId);
     if (q.storeIds) convQ = convQ.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
+    if (q.teamId) convQ = convQ.where('conversations.team_id', '=', q.teamId);
     const convs = await convQ.execute();
 
     // First outbound message per conversation decides who answered first (agent or AI).
@@ -57,10 +58,12 @@ export class ReportsService {
       .groupBy(['messages.sender_id', 'messages.sender_type']);
     if (q.storeId) replyQ = replyQ.where('conversations.store_id', '=', q.storeId);
     if (q.storeIds) replyQ = replyQ.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
+    if (q.teamId) replyQ = replyQ.where('conversations.team_id', '=', q.teamId);
     const replies = await replyQ.execute();
 
     let csatQ = this.db.selectFrom('csat_surveys').select(['assignee_id', 'rating']).where('status', '=', 'answered').where('responded_at', '>=', q.from).where('responded_at', '<', q.to);
     if (q.storeId) csatQ = csatQ.where('store_id', '=', q.storeId);
+    if (q.teamId) csatQ = csatQ.where('conversation_id', 'in', this.db.selectFrom('conversations').select('id').where('team_id', '=', q.teamId));
     if (q.storeIds) csatQ = csatQ.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const ratings = await csatQ.execute();
     let sentQ = this.db.selectFrom('csat_surveys').select((eb) => eb.fn.countAll<number>().as('n')).where('sent_at', '>=', q.from).where('sent_at', '<', q.to);
@@ -115,6 +118,12 @@ export class ReportsService {
         aiFirstResponseRate: answered.length ? Math.round((aiFirst / answered.length) * 1000) / 10 : 0,
         /** Conversations whose reply wait went past the SLA at least once. */
         slaBreached: convs.filter((c) => c.sla_breached_at).length,
+        /** Created and resolved per team (null = no team). */
+        byTeam: [...new Set(convs.map((c) => c.team_id))].map((teamId) => ({
+          teamId,
+          created: convs.filter((c) => c.team_id === teamId).length,
+          resolved: convs.filter((c) => c.team_id === teamId && c.status === 'resolved').length,
+        })),
       },
       daily: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
       agents,

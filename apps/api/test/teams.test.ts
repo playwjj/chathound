@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { after, before, describe, it } from 'node:test';
+import type { INestApplication } from '@nestjs/common';
+import { Client, drain, rawEmail, resetDatabase, startApp, testEnv } from './helpers.js';
+
+testEnv();
+
+describe('teams', () => {
+  let app: INestApplication;
+  let base: string;
+  let admin: Client;
+  let ana: Client;
+  let bob: Client;
+  let anaId: string;
+  let bobId: string;
+  let storeId: string;
+  let email: any;
+  let team: any;
+  let seq = 0;
+  const mail = async (subject: string) => {
+    const r = await new Client(base).req('POST', `/v1/inbound/email/${email.publicKey}`, rawEmail({ from: `c${++seq}@example.com`, to: 'help@t.test', subject, text: subject, messageId: `<tm${seq}@x>` }), {
+      'content-type': 'message/rfc822',
+      authorization: `Bearer ${email.inboundSecret}`,
+    });
+    await drain(app);
+    return r.body.conversationId as string;
+  };
+
+  before(async () => {
+    await resetDatabase();
+    ({ app, base } = await startApp());
+    admin = new Client(base);
+    await admin.login('admin', 'Kestrel7413');
+    await admin.patch('/v1/auth/me', { availability: 'away' });
+    storeId = (await admin.post('/v1/stores', { name: 'Team Store' })).body.id;
+    email = (await admin.post(`/v1/stores/${storeId}/channels`, { kind: 'email', name: 'Mail', settings: { address: 'help@t.test' } })).body;
+    const agentRole = (await admin.get('/v1/roles')).body.find((r: any) => r.code === 'agent').id;
+    for (const [u, set] of [
+      ['ana', (id: string, c: Client) => ((anaId = id), (ana = c))],
+      ['bob', (id: string, c: Client) => ((bobId = id), (bob = c))],
+    ] as const) {
+      const id = (await admin.post('/v1/users', { username: u, displayName: u.toUpperCase(), password: 'Orchard5531p', roleIds: [agentRole] })).body.id;
+      const c = new Client(base);
+      await c.login(u, 'Orchard5531p');
+      set(id, c);
+    }
+    await ana.patch('/v1/auth/me', { availability: 'online' });
+    await bob.patch('/v1/auth/me', { availability: 'online' });
+  });
+  after(async () => {
+    await app?.close();
+  });
+
+  it('admins manage teams; agents see them', async () => {
+    assert.equal((await ana.post('/v1/teams', { name: 'Nope' })).status, 403);
+    const r = await admin.post('/v1/teams', { name: 'Returns desk', description: 'Returns and exchanges', memberIds: [anaId] });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    team = r.body;
+    assert.equal((await admin.post('/v1/teams', { name: 'Returns desk' })).status, 409);
+    const list = (await ana.get('/v1/teams')).body;
+    assert.deepEqual(list.map((t: any) => [t.name, t.members.map((m: any) => m.name), t.autoAssign]), [['Returns desk', ['ANA'], true]]);
+  });
+
+  it('handing a conversation to a team assigns an online member; folders by team', async () => {
+    const id = await mail('Broken zipper');
+    const r = await bob.patch(`/v1/conversations/${id}`, { teamId: team.id });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    const conv = (await admin.get(`/v1/conversations/${id}`)).body;
+    assert.deepEqual(conv.team, { id: team.id, name: 'Returns desk' });
+    assert.equal(conv.assignee?.id, anaId, 'only team members are candidates');
+    const events = (await admin.get(`/v1/conversations/${id}/messages`)).body.filter((m: any) => m.kind === 'event').map((m: any) => m.text);
+    assert.ok(events.some((t: string) => /moved to team Returns desk/.test(t)));
+    assert.ok(events.some((t: string) => /Auto-assigned to ANA \(team Returns desk\)/.test(t)));
+
+    assert.deepEqual((await ana.get('/v1/conversations?teamId=mine')).body.data.map((c: any) => c.id), [id]);
+    assert.equal((await bob.get('/v1/conversations?teamId=mine')).body.total, 0);
+    assert.equal((await admin.get(`/v1/conversations?teamId=${team.id}`)).body.data[0].team.name, 'Returns desk');
+    assert.equal((await admin.get('/v1/conversations?teamId=none')).body.total, 0);
+    assert.equal((await admin.patch(`/v1/conversations/${id}`, { teamId: 'NOPE' })).status, 422);
+  });
+
+  it('a rule hands new conversations to a team, which assigns even with store auto-assign off', async () => {
+    const rule = await admin.post('/v1/automation-rules', { storeId, name: 'Returns', conditions: { keywords: ['return'] }, actions: { assignTeam: team.id } });
+    assert.equal(rule.status, 201, JSON.stringify(rule.body));
+    assert.equal((await admin.post('/v1/automation-rules', { storeId, name: 'Bad', conditions: {}, actions: { assignTeam: 'NOPE' } })).status, 422);
+    const id = await mail('I want to return my boots');
+    const conv = (await admin.get(`/v1/conversations/${id}`)).body;
+    assert.equal(conv.team?.id, team.id);
+    assert.equal(conv.assignee?.id, anaId);
+    const other = await mail('Hello there');
+    assert.equal((await admin.get(`/v1/conversations/${other}`)).body.team, null);
+  });
+
+  it('bulk team change, team report, deleting a team keeps its conversations', async () => {
+    const id = await mail('Another one');
+    const b = await admin.post('/v1/conversations/bulk', { ids: [id], teamId: team.id });
+    assert.equal(b.body.updated, 1);
+    assert.equal((await admin.get('/v1/teams')).body[0].openConversations, 3);
+    const rep = (await admin.get(`/v1/reports/team?teamId=${team.id}`)).body;
+    assert.equal(rep.conversations.created, 3);
+    const all = (await admin.get('/v1/reports/team')).body;
+    assert.deepEqual(all.conversations.byTeam.find((t: any) => t.teamId === team.id)?.created, 3);
+    await admin.patch(`/v1/teams/${team.id}`, { memberIds: [anaId, bobId], autoAssign: false });
+    assert.deepEqual((await admin.get('/v1/teams')).body[0].members.map((m: any) => m.name), ['ANA', 'BOB']);
+    assert.equal((await admin.req('DELETE', `/v1/teams/${team.id}`)).status, 204);
+    assert.equal((await admin.get(`/v1/conversations/${id}`)).body.team, null);
+    assert.equal((await admin.get('/v1/teams')).body.length, 0);
+  });
+});

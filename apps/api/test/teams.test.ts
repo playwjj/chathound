@@ -106,4 +106,30 @@ describe('teams', () => {
     assert.equal((await admin.get(`/v1/conversations/${id}`)).body.team, null);
     assert.equal((await admin.get('/v1/teams')).body.length, 0);
   });
+
+  it('saved views: personal and shared, live counts, validated filters; new list filters', async () => {
+    const id = await mail('Urgent: wrong size');
+    await admin.patch(`/v1/conversations/${id}`, { priority: 'urgent' });
+    assert.deepEqual((await ana.get('/v1/conversations?priority=urgent')).body.data.map((c: any) => c.id), [id]);
+    assert.equal((await ana.get('/v1/conversations?slaOverdue=true')).status, 200);
+    assert.equal((await ana.get('/v1/conversations?priority=whenever')).status, 422);
+
+    assert.equal((await ana.post('/v1/views', { name: 'Bad', filters: { colour: 'red' } })).status, 422);
+    assert.equal((await ana.post('/v1/views', { name: 'Shared', filters: {}, shared: true })).status, 403, 'agents cannot share');
+    const mine = await ana.post('/v1/views', { name: 'Urgent open', filters: { status: 'open', priority: 'urgent' } });
+    assert.equal(mine.status, 201, JSON.stringify(mine.body));
+    assert.equal(mine.body.count, 1);
+    const shared = await admin.post('/v1/views', { name: 'Everything open', filters: { status: 'open' }, shared: true });
+    assert.equal(shared.status, 201);
+
+    const anaViews = (await ana.get('/v1/views')).body;
+    assert.deepEqual(anaViews.map((v: any) => [v.name, v.mine, v.shared]).sort(), [['Everything open', false, true], ['Urgent open', true, false]]);
+    assert.ok(anaViews.find((v: any) => v.shared).count >= 1);
+    assert.deepEqual((await bob.get('/v1/views')).body.map((v: any) => v.name), ['Everything open'], "others' personal views stay private");
+    assert.equal((await bob.req('DELETE', `/v1/views/${mine.body.id}`)).status, 404);
+    assert.equal((await ana.req('DELETE', `/v1/views/${shared.body.id}`)).status, 403);
+    const renamed = await ana.patch(`/v1/views/${mine.body.id}`, { name: 'Urgent', filters: { priority: 'urgent', status: 'all' } });
+    assert.equal(renamed.body.name, 'Urgent');
+    assert.equal((await ana.req('DELETE', `/v1/views/${mine.body.id}`)).status, 204);
+  });
 });

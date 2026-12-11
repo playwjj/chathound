@@ -80,6 +80,11 @@ export interface ListQuery {
   channelId?: string;
   /** A team id, 'mine' (the actor's teams) or 'none'. */
   teamId?: string;
+  priority?: string;
+  intent?: string;
+  aiTier?: string;
+  /** Waiting for a reply past the SLA. */
+  slaOverdue?: boolean;
   customerId?: string;
   tag?: string;
   needsHuman?: boolean;
@@ -119,6 +124,10 @@ export class ConversationsService {
     if (q.storeId) query = query.where('conversations.store_id', '=', q.storeId);
     if (q.storeIds) query = query.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.status) query = query.where('conversations.status', '=', q.status);
+    if (q.priority) query = query.where('conversations.priority', '=', q.priority);
+    if (q.intent) query = query.where('conversations.intent', '=', q.intent);
+    if (q.aiTier) query = query.where('conversations.ai_tier', '=', q.aiTier);
+    if (q.slaOverdue) query = query.where('conversations.sla_due_at', 'is not', null).where('conversations.sla_due_at', '<=', new Date());
     if (q.channelId) query = query.where('conversations.channel_id', '=', q.channelId);
     if (q.customerId) query = query.where('conversations.customer_id', '=', q.customerId);
     if (q.needsHuman !== undefined) query = query.where('conversations.needs_human', '=', q.needsHuman ? 1 : 0);

@@ -19,6 +19,10 @@ class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional({ description: 'me, unassigned, or a user id' }) @IsOptional() @IsString() assignee?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() channelId?: string;
   @ApiPropertyOptional({ description: "A team id, 'mine' (my teams) or 'none'" }) @IsOptional() @IsString() teamId?: string;
+  @ApiPropertyOptional({ enum: PRIORITIES }) @IsOptional() @IsIn(PRIORITIES) priority?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(40) intent?: string;
+  @ApiPropertyOptional({ enum: ['A', 'B', 'C'] }) @IsOptional() @IsIn(['A', 'B', 'C']) aiTier?: string;
+  @ApiPropertyOptional({ description: 'Waiting for a reply past the SLA' }) @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() slaOverdue?: boolean;
   @ApiPropertyOptional() @IsOptional() @IsString() customerId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() tag?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() needsHuman?: boolean;

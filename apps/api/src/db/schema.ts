@@ -58,6 +58,17 @@ export interface UserRolesTable {
   role_id: string;
 }
 
+export interface SavedViewsTable {
+  id: string;
+  owner_id: string;
+  shared: Generated<number>;
+  name: string;
+  filters: string;
+  position: Generated<number>;
+  created_at: Ts;
+  updated_at: Ts;
+}
+
 export interface TeamsTable {
   id: string;
   name: string;
@@ -447,6 +458,7 @@ export interface DB {
   user_roles: UserRolesTable;
   user_stores: UserStoresTable;
   teams: TeamsTable;
+  saved_views: SavedViewsTable;
   team_members: TeamMembersTable;
   sessions: SessionsTable;
   login_challenges: LoginChallengesTable;

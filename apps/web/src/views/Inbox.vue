@@ -3,7 +3,9 @@ import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router';
 import { Search } from '@element-plus/icons-vue';
 import { api, errorText, type Page } from '../api';
-import { ElMessage } from 'element-plus';
+import { ElMessage, ElMessageBox } from 'element-plus';
+import { Filter } from '@element-plus/icons-vue';
+import en from '../locales/en';
 import { can, session } from '../session';
 import { t } from '../i18n';
 import { timeAgo, initials, hue } from '../format';
@@ -33,7 +35,66 @@ const router = useRouter();
 const selectedId = computed(() => (route.params.id as string) || '');
 
 /** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
-const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', q: '' });
+const filter = reactive({ assignee: 'all' as string, status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', priority: '', intent: '', aiTier: '', slaOverdue: false, q: '' });
+const INTENTS = Object.keys(en).filter((k) => k.startsWith('intent.')).map((k) => k.slice(7));
+/** Extra filters set in the Filter popover (not folders). */
+const extraFilters = computed(() => [filter.priority, filter.intent, filter.aiTier, filter.slaOverdue].filter(Boolean).length);
+
+// ---- saved views (Chatwoot custom views)
+type SavedView = { id: string; name: string; shared: boolean; mine: boolean; count: number | null; filters: Record<string, any> };
+const views = ref<SavedView[]>([]);
+const activeView = ref('');
+function applyView(v: SavedView) {
+  const f = v.filters;
+  Object.assign(filter, {
+    assignee: f.assignee ?? 'all',
+    status: f.status ?? 'all',
+    needsHuman: !!f.needsHuman,
+    mentioned: false,
+    tag: f.tag ?? '',
+    team: f.teamId ?? '',
+    priority: f.priority ?? '',
+    intent: f.intent ?? '',
+    aiTier: f.aiTier ?? '',
+    slaOverdue: !!f.slaOverdue,
+    q: f.q ?? '',
+  });
+  activeView.value = v.id;
+}
+function currentFilters() {
+  return {
+    status: filter.status,
+    ...(filter.assignee !== 'all' && { assignee: filter.assignee }),
+    ...(filter.needsHuman && { needsHuman: true }),
+    ...(filter.tag && { tag: filter.tag }),
+    ...(filter.team && { teamId: filter.team }),
+    ...(filter.priority && { priority: filter.priority }),
+    ...(filter.intent && { intent: filter.intent }),
+    ...(filter.aiTier && { aiTier: filter.aiTier }),
+    ...(filter.slaOverdue && { slaOverdue: true }),
+    ...(filter.q && { q: filter.q }),
+  };
+}
+const shareView = ref(false);
+async function saveView() {
+  try {
+    const { value } = await ElMessageBox.prompt(t('Name this view'), t('Save as view'), { inputPattern: /\S/, inputErrorMessage: t('Name this view') });
+    const v = await api.post<SavedView>('/views', { name: value, filters: currentFilters(), shared: shareView.value });
+    await loadViews();
+    activeView.value = v.id;
+  } catch (e) {
+    if (e !== 'cancel' && e !== 'close') ElMessage.error(errorText(e));
+  }
+}
+async function deleteView(v: SavedView) {
+  await ElMessageBox.confirm(t('Delete "{title}"?', { title: v.name }), { type: 'warning' });
+  await api.del(`/views/${v.id}`);
+  if (activeView.value === v.id) folder('all');
+  await loadViews();
+}
+async function loadViews() {
+  views.value = await api.get<SavedView[]>('/views').catch(() => []);
+}
 type Team = { id: string; name: string; openConversations: number; members: Array<{ id: string; name: string }> };
 const teams = ref<Team[]>([]);
 const myTeams = computed(() => teams.value.filter((tm) => tm.members.some((m) => m.id === session.me?.id)));
@@ -57,6 +118,10 @@ async function load(reset = true) {
       ...(filter.mentioned && { status: undefined }),
       tag: filter.tag || undefined,
       teamId: filter.team || undefined,
+      priority: filter.priority || undefined,
+      intent: filter.intent || undefined,
+      aiTier: filter.aiTier || undefined,
+      slaOverdue: filter.slaOverdue || undefined,
       q: filter.q || undefined,
       page: page.value,
       pageSize: 30,
@@ -69,6 +134,7 @@ async function load(reset = true) {
   counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
   topTags.value = await api.get('/conversations/tags', { storeId: session.storeId });
   teams.value = await api.get<Team[]>('/teams').catch(() => []);
+  void loadViews();
 }
 
 // ---- multi-select and bulk actions
@@ -158,7 +224,7 @@ watch(() => filter.q, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => load(), 300);
 });
-watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team], () => load());
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team, filter.priority, filter.intent, filter.aiTier, filter.slaOverdue], () => load());
 
 function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.needsHuman = kind === 'human';
@@ -166,13 +232,15 @@ function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
   filter.status = 'open';
   filter.team = '';
+  Object.assign(filter, { priority: '', intent: '', aiTier: '', slaOverdue: false, tag: '' });
+  activeView.value = '';
 }
 /** A team folder: 'mine' = all my teams. */
 function teamFolder(id: string) {
   folder('all');
   filter.team = id;
 }
-const activeFolder = computed(() => (filter.team ? `team:${filter.team}` : filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
+const activeFolder = computed(() => (activeView.value ? `view:${activeView.value}` : filter.team ? `team:${filter.team}` : filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
 
 // Live updates (SSE). Events are hints: refetch the list, the open conversation listens too.
 const paneKey = ref(0);
@@ -245,6 +313,14 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       <button :class="{ on: activeFolder === 'mentions' }" @click="folder('mentions')">
         {{ t('Mentions') }} <span class="count warn">{{ counts?.mentions || '' }}</span>
       </button>
+      <template v-if="views.length">
+        <div class="folders-title" style="margin-top: 16px">{{ t('Views') }}</div>
+        <button v-for="v in views" :key="v.id" class="view" :class="{ on: activeFolder === `view:${v.id}` }" :title="v.shared ? t('Shared with everyone') : ''" @click="applyView(v)">
+          <span class="ellipsis">{{ v.name }}<span v-if="v.shared" class="muted"> ·</span></span>
+          <span class="count">{{ v.count || '' }}</span>
+          <span v-if="v.mine || can('users.manage')" class="del" role="button" :aria-label="t('Delete')" @click.stop="deleteView(v)">×</span>
+        </button>
+      </template>
       <template v-if="teams.length">
         <div class="folders-title" style="margin-top: 16px">{{ t('Teams') }}</div>
         <button v-if="myTeams.length" :class="{ on: activeFolder === 'team:mine' }" @click="teamFolder('mine')">
@@ -269,7 +345,36 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
 
     <section class="list">
       <div class="list-head">
-        <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, order or #number')" clearable />
+        <div class="row" style="gap: 6px">
+          <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, order or #number')" clearable />
+          <el-popover trigger="click" :width="260" placement="bottom-end">
+            <template #reference>
+              <el-badge :value="extraFilters" :hidden="!extraFilters">
+                <el-button :icon="Filter" :aria-label="t('Filter')" :title="t('Filter')" />
+              </el-badge>
+            </template>
+            <div class="filter-pop">
+              <label>{{ t('Priority') }}</label>
+              <el-select v-model="filter.priority" clearable size="small" :placeholder="t('Any')">
+                <el-option v-for="p in ['urgent', 'high', 'normal', 'low']" :key="p" :value="p" :label="t(`priority.${p}`)" />
+              </el-select>
+              <label>{{ t('Intent') }}</label>
+              <el-select v-model="filter.intent" clearable filterable size="small" :placeholder="t('Any')">
+                <el-option v-for="i in INTENTS" :key="i" :value="i" :label="t(`intent.${i}`)" />
+              </el-select>
+              <label>{{ t('AI tier') }}</label>
+              <el-select v-model="filter.aiTier" clearable size="small" :placeholder="t('Any')">
+                <el-option v-for="tier in ['A', 'B', 'C']" :key="tier" :value="tier" :label="tier" />
+              </el-select>
+              <el-checkbox v-model="filter.slaOverdue">{{ t('SLA overdue') }}</el-checkbox>
+              <div class="row" style="justify-content: space-between; margin-top: 6px">
+                <el-checkbox v-if="can('users.manage')" v-model="shareView" size="small">{{ t('Share') }}</el-checkbox>
+                <span v-else />
+                <el-button size="small" type="primary" @click="saveView">{{ t('Save as view') }}</el-button>
+              </div>
+            </div>
+          </el-popover>
+        </div>
       </div>
       <div v-if="selected.length" class="bulk">
         <div class="row">
@@ -358,6 +463,11 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
 .folders-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--ch-muted); margin: 4px 8px 6px; }
 .folders button { width: 100%; display: flex; justify-content: space-between; align-items: center; background: none; border: 0; padding: 7px 10px; border-radius: 6px; color: var(--ch-text); cursor: pointer; font-size: 13px; text-align: left; }
 .folders button:hover { background: var(--ch-surface-2); }
+.folders .view .del { visibility: hidden; margin-left: 4px; color: var(--ch-muted); }
+.folders .view:hover .del { visibility: visible; }
+.folders .view:hover .count { display: none; }
+.filter-pop { display: grid; gap: 6px; }
+.filter-pop label { font-size: 12px; color: var(--ch-muted); }
 .folders button.on { background: var(--ch-brand-soft); color: var(--ch-brand); font-weight: 600; }
 .count { font-size: 11px; color: var(--ch-muted); }
 .count.warn { color: #d93026; font-weight: 600; }

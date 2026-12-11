@@ -147,6 +147,21 @@ docker compose exec api node dist/cli.js unlock <username>           # 清除登
 - 审批与退款始终由人工完成。渠道设置 `returnRequests: false` 可关闭此入口。
 - 「从我的订单中选择」需要已验证的访客身份，目前 widget 没有这一机制，暂未提供。
 
+## Prometheus 指标（v1.6）
+
+- `GET /metrics`（Prometheus 文本格式，不带 `/v1` 前缀）。在「设置 → API 令牌」创建仅含 `metrics.read` 权限的令牌，抓取时带 `Authorization: Bearer chk_…`。限定店铺的账号不可读（指标覆盖全部店铺）。
+- 抓取时从数据库计算：`chathound_jobs{status}`、`chathound_jobs_due`、`chathound_jobs_oldest_due_seconds`（积压）、`chathound_jobs_failed_24h`、`chathound_conversations{status}`、`chathound_conversations_unassigned`、`chathound_health_issues{severity}`、`chathound_info{version}`。
+- 进程内累计（重启归零）：`chathound_ai_requests_total{kind,purpose,outcome}`、`chathound_ai_request_duration_seconds`（直方图）、`chathound_email_sent_total{outcome}`、`chathound_jobs_processed_total{type,outcome}`、`chathound_sse_connections{kind}`。
+- 示例告警：`chathound_jobs_oldest_due_seconds > 300`（任务处理卡住）、`increase(chathound_email_sent_total{outcome="failed"}[1h]) > 0`、`rate(chathound_ai_requests_total{outcome="error"}[10m]) > 0.1`。
+
+```yaml
+scrape_configs:
+  - job_name: chathound
+    metrics_path: /metrics
+    authorization: { credentials: chk_xxx }
+    static_configs: [{ targets: ['chathound:3000'] }]
+```
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

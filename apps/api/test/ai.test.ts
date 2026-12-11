@@ -318,4 +318,35 @@ describe('M3-M5: commerce, AI guardrails, knowledge, widget', () => {
     assert.equal((await w.req('GET', `/v1/widget/${key}/config`, undefined, { origin: 'https://shop.test' })).body.returnRequests, false);
     assert.equal((await ask(await start(), {})).status, 404);
   });
+
+  it('Prometheus metrics: token with metrics.read only, queue, AI calls by provider, SSE', async () => {
+    const scrape = (token?: string) => fetch(`${base}/metrics`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    assert.equal((await scrape()).status, 401);
+    const other = (await c.post('/v1/tokens', { name: 'reader', permissions: ['inbox.read'] })).body.token;
+    assert.equal((await scrape(other)).status, 403);
+    const tok = await c.post('/v1/tokens', { name: 'prometheus', permissions: ['metrics.read'] });
+    assert.equal(tok.status, 201, JSON.stringify(tok.body));
+    const ctrl = new AbortController();
+    const sse = await fetch(`${base}/v1/events/stream`, { headers: { cookie: (c as any).cookie }, signal: ctrl.signal });
+    assert.equal(sse.status, 200);
+    const res = await scrape(tok.body.token);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/plain; version=0\.0\.4/);
+    const text = await res.text();
+    ctrl.abort();
+    for (const re of [
+      /^chathound_info\{version="[^"]+"\} 1$/m,
+      /^chathound_jobs\{status="queued"\} \d+$/m,
+      /^chathound_jobs_oldest_due_seconds \d+$/m,
+      /^chathound_conversations\{status="open"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="openai",outcome="ok",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="openai",outcome="error",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="anthropic",outcome="ok",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_request_duration_seconds_bucket\{kind="anthropic",le="\+Inf",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_jobs_processed_total\{outcome="succeeded",type="[a-z_.]+"\} [1-9]\d*$/m,
+      /^chathound_sse_connections\{kind="agent"\} 1$/m,
+      /^# TYPE chathound_ai_request_duration_seconds histogram$/m,
+    ]) assert.match(text, re);
+    assert.equal((await fetch(`${base}/v1/metrics`, { headers: { authorization: `Bearer ${tok.body.token}` } })).status, 404);
+  });
 });

@@ -70,6 +70,7 @@ const zhCN: Record<string, string> = {
   'Manage roles and permissions': '管理角色与权限',
   'Manage API tokens': '管理 API 令牌',
   'View audit log': '查看审计日志',
+  'Read Prometheus metrics (for monitoring tokens)': '读取 Prometheus 指标（用于监控令牌）',
   // AI tab labels
   'Main model (replies)': '主模型（生成回复）',
   'Fast model (classification, translation)': '快模型（意图分类、翻译）',

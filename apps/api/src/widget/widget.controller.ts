@@ -1,3 +1,4 @@
+import { metrics } from '../common/metrics.js';
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
@@ -164,7 +165,9 @@ export class WidgetController {
         .catch(() => {});
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    metrics.sseConnections.add({ kind: 'widget' }, 1);
     res.on('close', () => {
+      metrics.sseConnections.add({ kind: 'widget' }, -1);
       clearInterval(ping);
       unsubscribe();
     });

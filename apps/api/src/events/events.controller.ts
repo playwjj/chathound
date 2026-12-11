@@ -1,3 +1,4 @@
+import { metrics } from '../common/metrics.js';
 import { Controller, Get, Query, Req, Res } from '@nestjs/common';
 import { ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsOptional, IsString } from 'class-validator';
@@ -39,7 +40,9 @@ export class EventsController {
       res.write(`event: ${e.type}\ndata: ${JSON.stringify(e)}\n\n`);
     });
     const ping = setInterval(() => res.write(': ping\n\n'), 25_000);
+    metrics.sseConnections.add({ kind: 'agent' }, 1);
     res.on('close', () => {
+      metrics.sseConnections.add({ kind: 'agent' }, -1);
       clearInterval(ping);
       unsubscribe();
     });

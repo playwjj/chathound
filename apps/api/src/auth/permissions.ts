@@ -17,6 +17,7 @@ export const PERMISSIONS = {
   'roles.manage': 'Manage roles and permissions',
   'tokens.manage': 'Manage API tokens',
   'audit.read': 'View audit log',
+  'metrics.read': 'Read Prometheus metrics (for monitoring tokens)',
 } as const;
 
 export type Permission = keyof typeof PERMISSIONS;

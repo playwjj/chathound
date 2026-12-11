@@ -1,3 +1,4 @@
+import { metrics } from '../common/metrics.js';
 import { external } from '../common/http.js';
 import { anthropicChat } from './anthropic.js';
 
@@ -91,7 +92,15 @@ export async function chat(
   messages: ChatMessage[],
   opts: { tools?: ToolSpec[]; json?: boolean; temperature?: number; maxTokens?: number; timeoutMs?: number } = {},
 ): Promise<ChatResult> {
-  if (ep.kind === 'anthropic') return anthropicChat(ep, messages, opts);
+  if (ep.kind === 'anthropic') return metrics.timeAi('anthropic', 'chat', () => anthropicChat(ep, messages, opts));
+  return metrics.timeAi('openai', 'chat', () => openaiChat(ep, messages, opts));
+}
+
+async function openaiChat(
+  ep: ModelEndpoint,
+  messages: ChatMessage[],
+  opts: { tools?: ToolSpec[]; json?: boolean; temperature?: number; maxTokens?: number; timeoutMs?: number },
+): Promise<ChatResult> {
   const data = await post(
     ep,
     '/chat/completions',
@@ -116,7 +125,7 @@ export async function chat(
 
 export async function embed(ep: ModelEndpoint, input: string[]): Promise<{ vectors: number[][]; tokens: number }> {
   if (ep.kind === 'anthropic') throw new ProviderError('Claude has no embeddings API: use an OpenAI-compatible embedding endpoint');
-  const data = await post(ep, '/embeddings', { model: ep.model, input }, 60_000);
+  const data = await metrics.timeAi('openai', 'embed', () => post(ep, '/embeddings', { model: ep.model, input }, 60_000));
   const rows = (data?.data ?? []) as Array<{ index: number; embedding: number[] }>;
   if (rows.length !== input.length) throw new ProviderError('Embedding endpoint returned the wrong number of vectors');
   rows.sort((a, b) => a.index - b.index);

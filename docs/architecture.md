@@ -197,6 +197,14 @@ scrape_configs:
 - 启动时等待数据库最长 `DB_WAIT_SECONDS`（默认 60 秒）。收到 SIGTERM：先报未就绪，可选等待 `SHUTDOWN_GRACE_SECONDS`，结束实时连接（客户端自动重连到其他实例），停止领取任务并等进行中的任务完成，再关闭数据库连接。compose 设 `stop_grace_period: 30s`。
 - docker-compose 现在把 `.env` 中的可选设置（S3、`WORKER_CONCURRENCY`、`TRUST_PROXY`、`ROLE` 等）传入容器；之前只传了少数几项。
 
+## 数据保留（v1.8）
+
+设置 → 数据保留（`users.manage`），每项可「永久保留」或限期，由每日维护执行并写一条 `retention.applied` 审计：
+- 已解决的会话（至少 30 天）：按最后一条消息时间，连同消息、附件文件、AI 记录、标签、CSAT、通知一起删除；未处理/待回复/延后的不删。每天最多 5000 个，余下次日继续。
+- AI 调用明细（至少 7 天）：清空上下文、工具调用、输入摘要、输出与引用，保留 token 与成本供报表。
+- 审计日志（至少 90 天）。
+接口：`PATCH /v1/settings { retention: { conversationsDays, aiDetailsDays, auditDays } }`，`null` 为永久。删除会话的逻辑与顾客「彻底删除」共用。
+
 ## 更换 SECRET_KEY（v1.8）
 
 `SECRET_KEY` 只用于加密存储的凭据（模型 key、店铺连接凭据、邮箱密码、webhook 签名密钥、两步验证密钥），登录会话不受影响。更换步骤：停服务 → `.env` 改为新 key → `docker compose run --rm -e OLD_SECRET_KEY='<旧 key>' api node dist/cli.js rotate-secret-key`（可先加 `--dry-run`）→ 启动。在一个事务内完成；有任何值新旧 key 都打不开就整体不改；中断后可重跑（已是新 key 的会跳过）。

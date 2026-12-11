@@ -1,3 +1,4 @@
+import { RetentionService } from './maintenance/retention.service.js';
 import { BeforeApplicationShutdown, Controller, Get, Inject, Injectable, Logger, Module, OnApplicationBootstrap, Query, Param, Post, HttpCode, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { EventBus } from './events/event-bus.js';
@@ -220,6 +221,7 @@ export class SystemController {
     InboxNotificationsService,
     TwoFactorService,
     SettingsService,
+    RetentionService,
     { provide: APP_GUARD, useClass: AuthGuard },
     AccountsService,
     JobsService,

@@ -1,14 +1,14 @@
 import { Body, Controller, Delete, Get, HttpCode, Inject, Param, Patch, Post, Put, Query, Req, Res } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
-import { ArrayUnique, IsArray, IsBoolean, IsDate, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsDate, IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength, IsObject } from 'class-validator';
 import type { Request, Response } from 'express';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { AuditService } from '../audit/audit.service.js';
 import { clientIp, CurrentActor, type Actor } from '../auth/actor.js';
 import { AuthService, SESSION_COOKIE, type LoginResult } from '../auth/auth.service.js';
 import { TwoFactorService } from '../auth/two-factor.service.js';
-import { SettingsService } from '../settings/settings.service.js';
+import { SettingsService, type RetentionPolicy } from '../settings/settings.service.js';
 import { AllowPendingAccountSetup, Public, RequirePermissions } from '../auth/decorators.js';
 import { PERMISSIONS } from '../auth/permissions.js';
 import { PageQuery } from '../common/pagination.js';
@@ -275,6 +275,7 @@ export class AuditController {
 
 class SettingsDto {
   @ApiPropertyOptional({ enum: ['off', 'optional', 'required'] }) @IsOptional() @IsIn(['off', 'optional', 'required']) twoFactor?: 'off' | 'optional' | 'required';
+  @ApiPropertyOptional({ description: '{ conversationsDays, aiDetailsDays, auditDays }: days, or null to keep forever' }) @IsOptional() @IsObject() retention?: Partial<RetentionPolicy>;
 }
 
 /** Deployment-wide settings. */

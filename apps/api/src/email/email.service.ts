@@ -320,8 +320,13 @@ export class EmailService {
     const state = { uidValidity: channel.imap_uid_validity === null ? null : String(channel.imap_uid_validity), lastUid: channel.imap_last_uid === null ? null : Number(channel.imap_last_uid) };
     let accepted = 0;
     try {
-      const batch = await this.fetcher()({ ...settings.imap, password: secrets.imapPassword ?? '' }, state, { firstDays: 3, max: 200 });
-      let lastUid = batch.uidValidity === state.uidValidity ? state.lastUid : null;
+      // First poll (no cursor yet, or the mailbox was recreated): take the recent window in one go,
+      // then start from the mailbox's end. Old mail outside the window must never come in later just
+      // because its UID is high (migrated or re-imported mailboxes have plenty of those).
+      const firstPoll = state.lastUid === null;
+      const batch = await this.fetcher()({ ...settings.imap, password: secrets.imapPassword ?? '' }, state, { firstDays: 3, max: firstPoll ? 2000 : 200 });
+      const fresh = firstPoll || batch.uidValidity !== state.uidValidity;
+      let lastUid = fresh ? null : state.lastUid;
       for (const m of batch.messages) {
         try {
           const r = await this.ingestRaw(channel, m.source);
@@ -330,13 +335,14 @@ export class EmailService {
           this.logger.warn(`IMAP message ${m.uid} on ${channel.name} skipped: ${e instanceof Error ? e.message : e}`);
         }
         lastUid = Math.max(lastUid ?? 0, m.uid);
-        // Progress is saved per message, so a crash does not re-import (and duplicates are ignored anyway).
-        await this.db.updateTable('channels').set({ imap_uid_validity: batch.uidValidity, imap_last_uid: lastUid }).where('id', '=', channel.id).execute();
+        // Incremental polls save progress per message (a crash does not re-import; duplicates are ignored
+        // anyway). A first poll saves only at the end: if it dies, it simply runs again.
+        if (!fresh) await this.db.updateTable('channels').set({ imap_uid_validity: batch.uidValidity, imap_last_uid: lastUid }).where('id', '=', channel.id).execute();
       }
+      const cursor = fresh ? Math.max(lastUid ?? 0, batch.highestUid) : (lastUid ?? batch.highestUid);
       await this.db
         .updateTable('channels')
-        // Nothing new (or a first poll with no recent mail): continue from the mailbox's current end, never from 0.
-        .set({ imap_uid_validity: batch.uidValidity, imap_last_uid: lastUid ?? batch.highestUid, imap_last_poll_at: new Date(), imap_error: null })
+        .set({ imap_uid_validity: batch.uidValidity, imap_last_uid: cursor, imap_last_poll_at: new Date(), imap_error: null })
         .where('id', '=', channel.id)
         .execute();
       return { fetched: batch.messages.length, accepted };

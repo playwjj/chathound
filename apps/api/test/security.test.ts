@@ -101,6 +101,35 @@ describe('two-factor sign-in and IMAP polling', () => {
     assert.equal(view.body.secrets.imapPassword, '••••');
   });
 
+  it('IMAP: old mail outside the first window never comes in later, even with a higher UID', async () => {
+    // Reported in the real-mailbox acceptance run: a 5-day-old message with a UID above the recent ones
+    // was skipped by the first poll, then imported (and answered by AI) on the next one.
+    const { FAKE_IMAP } = await import('../src/email/imap.js');
+    const store = (await c.post('/v1/stores', { name: 'Migrated store' })).body;
+    const ch = (await c.post(`/v1/stores/${store.id}/channels`, {
+      kind: 'email',
+      name: 'Migrated',
+      settings: { address: 'm@mig.test', imap: { host: 'mig.test', port: 993, secure: true, username: 'm' } },
+    })).body;
+    const msg = (n: string) => Buffer.from(rawEmail({ from: `${n}@example.com`, to: 'm@mig.test', subject: n, text: n, messageId: `<${n}@mig>` }));
+    FAKE_IMAP.set('mig.test', {
+      uidValidity: '9',
+      messages: [
+        { uid: 10, source: msg('recent-a'), date: new Date(Date.now() - 3600_000) },
+        { uid: 11, source: msg('recent-b'), date: new Date(Date.now() - 1800_000) },
+        { uid: 12, source: msg('old-migrated'), date: new Date(Date.now() - 5 * 86400_000) },
+      ],
+    });
+    assert.deepEqual((await c.post(`/v1/channels/${ch.id}/poll-imap`)).body, { fetched: 2, accepted: 2 });
+    assert.deepEqual((await c.post(`/v1/channels/${ch.id}/poll-imap`)).body, { fetched: 0, accepted: 0 }, 'old mail with a high UID stays out');
+    FAKE_IMAP.get('mig.test')!.messages.push({ uid: 13, source: msg('new-c'), date: new Date() });
+    assert.deepEqual((await c.post(`/v1/channels/${ch.id}/poll-imap`)).body, { fetched: 1, accepted: 1 });
+    // The mailbox is recreated (new UIDVALIDITY): treated as a first poll again, no old-mail flood.
+    FAKE_IMAP.set('mig.test', { uidValidity: '10', messages: [{ uid: 1, source: msg('old-again'), date: new Date(Date.now() - 9 * 86400_000) }, { uid: 2, source: msg('new-c'), date: new Date() }] });
+    assert.deepEqual((await c.post(`/v1/channels/${ch.id}/poll-imap`)).body, { fetched: 1, accepted: 0 }, 'only the recent one, already imported');
+    assert.deepEqual((await c.post(`/v1/channels/${ch.id}/poll-imap`)).body, { fetched: 0, accepted: 0 });
+  });
+
   it('IMAP: an empty first window starts from the mailbox end, not from UID 0', async () => {
     const { FAKE_IMAP } = await import('../src/email/imap.js');
     const store = (await c.post('/v1/stores', { name: 'Quiet store' })).body;

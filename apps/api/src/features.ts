@@ -5,6 +5,7 @@ import { AiRunsService } from './ai/runs.service.js';
 import { AutomationController } from './automation/automation.controller.js';
 import { AutomationService } from './automation/automation.service.js';
 import { PipelineService } from './automation/pipeline.service.js';
+import { SlaService } from './automation/sla.service.js';
 import { CommerceController } from './commerce/commerce.controller.js';
 import { CommerceService } from './commerce/commerce.service.js';
 import { EmailController } from './email/email.controller.js';
@@ -31,6 +32,7 @@ export const FEATURE_PROVIDERS: any[] = [
   KnowledgeService,
   AutomationService,
   PipelineService,
+  SlaService,
   WidgetService,
   WebhooksService,
   CsatService,

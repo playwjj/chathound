@@ -32,6 +32,7 @@ function edit(r?: any) {
     channelKinds: c.channelKinds ?? [],
     newConversation: c.newConversation ?? null,
     outsideHours: c.outsideHours ?? null,
+    orderTotalMin: c.orderTotalMin ?? undefined,
     addTags: (a.addTags ?? []).join(', '),
     assignTo: a.assignTo ?? '',
     priority: a.priority ?? '',
@@ -50,6 +51,7 @@ async function save() {
   if (f.channelKinds.length) conditions.channelKinds = f.channelKinds;
   if (f.newConversation !== null && f.newConversation !== '') conditions.newConversation = f.newConversation;
   if (f.outsideHours !== null && f.outsideHours !== '') conditions.outsideHours = f.outsideHours;
+  if (f.orderTotalMin !== undefined && f.orderTotalMin !== null && f.orderTotalMin !== '') conditions.orderTotalMin = Number(f.orderTotalMin);
   const actions: any = {};
   if (list(f.addTags).length) actions.addTags = list(f.addTags);
   if (f.assignTo) actions.assignTo = f.assignTo;
@@ -86,6 +88,7 @@ function describe(r: any) {
   if (c.channelKinds?.length) parts.push(c.channelKinds.join('/'));
   if (c.newConversation) parts.push(t('new conversation'));
   if (c.outsideHours) parts.push(t('outside hours'));
+  if (c.orderTotalMin !== undefined) parts.push(t('latest order ≥ {n}', { n: c.orderTotalMin }));
   return parts.join(' · ') || t('every message');
 }
 </script>
@@ -127,6 +130,9 @@ function describe(r: any) {
             <el-select v-model="f.outsideHours" clearable style="width: 120px"><el-option :label="t('Yes')" :value="true" /><el-option :label="t('No')" :value="false" /></el-select>
           </el-form-item>
         </div>
+        <el-form-item :label="t('Latest order total at least (order currency)')">
+          <el-input-number v-model="f.orderTotalMin" :min="0" :controls="false" style="width: 160px" />
+        </el-form-item>
         <h4>{{ t('Then') }}</h4>
         <div class="row">
           <el-form-item :label="t('Add tags')" class="grow"><el-input v-model="f.addTags" /></el-form-item>

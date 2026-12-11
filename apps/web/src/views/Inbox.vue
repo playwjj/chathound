@@ -20,6 +20,7 @@ export interface ConvItem {
   intent: string | null;
   aiTier: string | null;
   needsHuman: boolean;
+  sla: { dueAt: string | null; breached: boolean };
   tags: string[];
   preview: string | null;
   lastMessageAt: string;
@@ -120,6 +121,15 @@ onBeforeUnmount(() => es?.close());
 function onChanged() {
   void load();
 }
+const nowTick = ref(Date.now());
+const tickTimer = setInterval(() => (nowTick.value = Date.now()), 30_000);
+onBeforeUnmount(() => clearInterval(tickTimer));
+const dueSoon = (d: string) => new Date(d).getTime() - nowTick.value < 10 * 60_000;
+function dueIn(d: string) {
+  const m = Math.round((new Date(d).getTime() - nowTick.value) / 60_000);
+  if (m <= 0) return t('now');
+  return m < 60 ? t('{n}m', { n: m }) : m < 1440 ? t('{n}h', { n: Math.round(m / 60) }) : t('{n}d', { n: Math.round(m / 1440) });
+}
 const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
 </script>
 
@@ -172,6 +182,8 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
               <span class="pill">{{ c.channelKind === 'email' ? t('Email') : t('Chat') }}</span>
               <span v-if="c.aiTier" class="pill" :class="tierClass(c.aiTier)" :title="c.intent ?? ''">{{ c.intent ? t(`intent.${c.intent}`) : '' }} · {{ c.aiTier }}</span>
               <span v-if="c.needsHuman" class="pill c">{{ t('Needs human') }}</span>
+              <span v-if="c.sla.breached" class="pill c">{{ t('SLA overdue') }}</span>
+              <span v-else-if="c.sla.dueAt" class="pill" :class="{ c: dueSoon(c.sla.dueAt) }" :title="t('Reply due')">⏱ {{ dueIn(c.sla.dueAt) }}</span>
               <span v-if="c.priority === 'high' || c.priority === 'urgent'" class="pill c">{{ t(`priority.${c.priority}`) }}</span>
               <span v-for="tag in c.tags.slice(0, 2)" :key="tag" class="pill" @click.stop="filter.tag = tag">#{{ tag }}</span>
               <span class="grow" />

@@ -8,6 +8,8 @@ import { t } from '../../i18n';
 const VARS = '{{customer.first_name}}, {{store.name}}';
 const DAYS = ['0', '1', '2', '3', '4', '5', '6'];
 const store = ref<Store | null>(null);
+const agents = ref<Array<{ id: string; displayName: string }>>([]);
+void api.get('/users/directory').then((a) => (agents.value = a));
 const form = reactive<any>({});
 
 function pick() {
@@ -77,6 +79,23 @@ function toggleDay(d: string, on: boolean) {
       <el-checkbox v-model="form.autoReply.outsideHours.enabled">{{ t('Reply outside business hours') }}</el-checkbox>
       <el-input v-if="form.autoReply.outsideHours.enabled" v-model="form.autoReply.outsideHours.text" type="textarea" :rows="2" style="margin-top: 6px" />
       <p class="muted small">{{ t('Variables:') }} <code>{{ VARS }}</code></p>
+      <h3>{{ t('Reply time target (SLA)') }}</h3>
+      <el-checkbox v-model="form.autoReply.sla.enabled">{{ t('Escalate conversations nobody answered in time') }}</el-checkbox>
+      <template v-if="form.autoReply.sla.enabled">
+        <div class="row" style="margin: 6px 0; flex-wrap: wrap">
+          <span>{{ t('Reply within') }}</span>
+          <el-input-number v-model="form.autoReply.sla.minutes" :min="1" :max="10080" size="small" />
+          <span>{{ t('business minutes; then') }}</span>
+          <el-select v-model="form.autoReply.sla.priority" size="small" clearable style="width: 120px" :placeholder="t('Priority')">
+            <el-option :label="t('priority.high')" value="high" />
+            <el-option :label="t('priority.urgent')" value="urgent" />
+          </el-select>
+          <el-select v-model="form.autoReply.sla.assignTo" size="small" clearable style="width: 150px" :placeholder="t('Assign to')">
+            <el-option v-for="a in agents" :key="a.id" :label="a.displayName" :value="a.id" />
+          </el-select>
+        </div>
+        <p class="muted small">{{ t('Overdue conversations are tagged sla-breached and marked as needing a human. Outside business hours the clock stops.') }}</p>
+      </template>
       <h3>{{ t('Satisfaction survey (CSAT)') }}</h3>
       <el-checkbox v-model="form.autoReply.csat.enabled">{{ t('Email a 1-5 rating link after a conversation is resolved') }}</el-checkbox>
       <template v-if="form.autoReply.csat.enabled">

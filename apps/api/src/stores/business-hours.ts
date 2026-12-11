@@ -15,13 +15,36 @@ export interface AutoReplySettings {
   outsideHours: { enabled: boolean; text: string };
   /** After a conversation is resolved, email the customer a 1-5 rating link. */
   csat: { enabled: boolean; delayMinutes: number; text: string };
+  /**
+   * Reply within N business minutes of each customer message. On a miss:
+   * tag sla-breached, flag for humans, and optionally raise priority / reassign.
+   */
+  sla: { enabled: boolean; minutes: number; priority: 'high' | 'urgent' | null; assignTo: string | null };
 }
 
 export const DEFAULT_AUTO_REPLY: AutoReplySettings = {
   acknowledge: { enabled: false, text: 'Thanks for contacting us! We received your message and will reply soon.' },
   outsideHours: { enabled: false, text: 'Thanks for your message. We are currently closed and will reply when we are back.' },
   csat: { enabled: false, delayMinutes: 10, text: 'How did we do? Please rate your conversation with us — it takes one click.' },
+  sla: { enabled: false, minutes: 60, priority: 'high', assignTo: null },
 };
+
+/**
+ * The time `minutes` business minutes after `from` (outside business hours
+ * the clock stops). Walks in 5-minute steps; gives up after 14 days.
+ */
+export function addBusinessMinutes(hours: BusinessHours | null | undefined, timeZone: string, from: Date, minutes: number): Date {
+  if (!hours?.enabled) return new Date(from.getTime() + minutes * 60_000);
+  const STEP = 5;
+  let left = minutes;
+  let t = from.getTime();
+  const limit = t + 14 * 86400_000;
+  while (left > 0 && t < limit) {
+    if (isOpen(hours, timeZone, new Date(t))) left -= STEP;
+    t += STEP * 60_000;
+  }
+  return new Date(t);
+}
 
 function localParts(date: Date, timeZone: string): { weekday: number; minutes: number } {
   const fmt = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });

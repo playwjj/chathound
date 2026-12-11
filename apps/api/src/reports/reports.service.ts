@@ -18,7 +18,7 @@ export class ReportsService {
     let convQ = this.db
       .selectFrom('conversations')
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
-      .select(['conversations.id', 'conversations.assignee_id', 'conversations.created_at', 'conversations.first_response_at', 'conversations.resolved_at', 'conversations.status', 'channels.kind'])
+      .select(['conversations.id', 'conversations.assignee_id', 'conversations.created_at', 'conversations.first_response_at', 'conversations.resolved_at', 'conversations.status', 'conversations.sla_breached_at', 'channels.kind'])
       .where('conversations.created_at', '>=', q.from)
       .where('conversations.created_at', '<', q.to);
     if (q.storeId) convQ = convQ.where('conversations.store_id', '=', q.storeId);
@@ -103,6 +103,8 @@ export class ReportsService {
         medianResolutionMinutes: median(ttr),
         /** Share of answered conversations whose first answer was an AI auto-reply. */
         aiFirstResponseRate: answered.length ? Math.round((aiFirst / answered.length) * 1000) / 10 : 0,
+        /** Conversations whose reply wait went past the SLA at least once. */
+        slaBreached: convs.filter((c) => c.sla_breached_at).length,
       },
       daily: [...days.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([day, v]) => ({ day, ...v })),
       agents,

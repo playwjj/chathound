@@ -70,9 +70,15 @@ docker compose exec api node dist/cli.js unlock <username>           # 清除登
 - **CSAT**：店铺设置里开启后，会话被解决（含「发送并解决」）且曾有回复时，按设定延迟给顾客发一封带评分链接的邮件（经店铺的邮件渠道发出）；延迟期间会话被重新打开则不发；同一会话 24 小时内只发一次。链接是一次性随机令牌（库里只存哈希），打开 `/rate/<token>` 一键 1–5 分并可留言，30 天内可修改。评分写入会话时间线。
 - **团队报表**（报表 → 团队与满意度）：新建/解决量、首次响应与解决时长中位数、AI 首答占比、按客服的指派/解决/回复/AI 辅助回复/首次响应/CSAT、评分分布与顾客评价。
 
+## 时效与分流（v1.x）
+
+- **SLA**：店铺设置「需在 N 个营业分钟内回复」。每次顾客来信开始计时（已在等待中则不重置），客服或 AI 回复即停止；系统自动回复不算回复。超时由定时任务每分钟检查，每次等待只升级一次：打 `sla-breached` 标签、标记需人工、可提升优先级与改派，并发出 `conversation.sla_breached` webhook。营业时间外不计时。团队报表统计超时会话数。
+- **按订单金额分流**：自动化规则条件「最近订单金额不低于 X」（按订单自身币种比较）。
+- **AI 改写**：回复框「AI 改写」——更亲切 / 更正式 / 更简短 / 修正拼写语法，可撤销；只改措辞，不加事实与承诺；记入 AiRun（purpose = rewrite）。
+
 ## 出站 Webhook
 
-设置 → Webhook 配置地址与订阅事件：`conversation.created`、`conversation.status_changed`、`message.created`（仅顾客可见消息，不含内部备注）、`ai.auto_replied`、`ai.handoff`。每次投递为 JSON POST：
+设置 → Webhook 配置地址与订阅事件：`conversation.created`、`conversation.status_changed`、`message.created`（仅顾客可见消息，不含内部备注）、`ai.auto_replied`、`ai.handoff`、`conversation.sla_breached`。每次投递为 JSON POST：
 
 ```
 X-ChatHound-Timestamp: 1765440000

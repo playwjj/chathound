@@ -34,6 +34,7 @@ const maxDay = computed(() => Math.max(1, ...(r.value?.daily ?? []).map((d: any)
       <div class="card tile"><div class="muted small">{{ t('Resolved') }}</div><div class="big">{{ r.conversations.resolved }}</div></div>
       <div class="card tile"><div class="muted small">{{ t('Median first response') }}</div><div class="big">{{ dur(r.conversations.medianFirstResponseMinutes) }}</div></div>
       <div class="card tile"><div class="muted small">{{ t('Median resolution') }}</div><div class="big">{{ dur(r.conversations.medianResolutionMinutes) }}</div></div>
+      <div class="card tile"><div class="muted small">{{ t('SLA overdue') }}</div><div class="big">{{ r.conversations.slaBreached }}</div></div>
       <div class="card tile"><div class="muted small">{{ t('First answered by AI') }}</div><div class="big">{{ r.conversations.aiFirstResponseRate }}%</div></div>
       <div class="card tile"><div class="muted small">CSAT</div><div class="big">{{ r.csat.average ?? '—' }}<span class="muted small"> / 5 · {{ r.csat.responses }}/{{ r.csat.sent }}</span></div></div>
     </div>

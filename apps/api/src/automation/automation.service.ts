@@ -23,6 +23,8 @@ export interface RuleConditions {
   newConversation?: boolean;
   /** Latest order of the customer has this fulfillment status (e.g. unfulfilled, fulfilled). */
   orderFulfillment?: string[];
+  /** Latest order total is at least this amount (in the order's own currency). */
+  orderTotalMin?: number;
   /** Outside business hours. */
   outsideHours?: boolean;
 }
@@ -47,6 +49,7 @@ export interface RuleFacts {
   channelKind: string;
   newConversation: boolean;
   latestOrderFulfillment: string | null;
+  latestOrderTotal: number | null;
   outsideHours: boolean;
 }
 
@@ -59,6 +62,7 @@ export function ruleMatches(c: RuleConditions, f: RuleFacts): boolean {
   if (c.channelKinds?.length && !c.channelKinds.includes(f.channelKind as 'email')) return false;
   if (c.newConversation !== undefined && c.newConversation !== f.newConversation) return false;
   if (c.orderFulfillment?.length && (!f.latestOrderFulfillment || !c.orderFulfillment.includes(f.latestOrderFulfillment))) return false;
+  if (c.orderTotalMin !== undefined && c.orderTotalMin !== null && (f.latestOrderTotal === null || f.latestOrderTotal < c.orderTotalMin)) return false;
   if (c.outsideHours !== undefined && c.outsideHours !== f.outsideHours) return false;
   return true;
 }

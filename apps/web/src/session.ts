@@ -18,7 +18,7 @@ export interface Store {
   timezone: string;
   defaultLanguage: string;
   businessHours: { enabled: boolean; days: Record<string, Array<{ start: string; end: string }>> };
-  autoReply: { acknowledge: { enabled: boolean; text: string }; outsideHours: { enabled: boolean; text: string }; csat: { enabled: boolean; delayMinutes: number; text: string } };
+  autoReply: { acknowledge: { enabled: boolean; text: string }; outsideHours: { enabled: boolean; text: string }; csat: { enabled: boolean; delayMinutes: number; text: string }; sla: { enabled: boolean; minutes: number; priority: 'high' | 'urgent' | null; assignTo: string | null } };
 }
 
 export const session = reactive<{ me: Me | null; loaded: boolean; stores: Store[]; storeId: string }>({

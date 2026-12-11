@@ -218,6 +218,8 @@ export interface ConversationsTable {
   customer_last_seen_at: Ts | null;
   first_response_at: Ts | null;
   resolved_at: Ts | null;
+  sla_due_at: Generated<Ts | null>;
+  sla_breached_at: Generated<Ts | null>;
   created_at: Ts;
   updated_at: Ts;
 }

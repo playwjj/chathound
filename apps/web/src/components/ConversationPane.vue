@@ -44,6 +44,8 @@ const draftText = ref('');
 const translations = ref<Record<string, string>>({});
 const summary = ref('');
 const runId = ref<string | null>(null);
+const rewriting = ref(false);
+const beforeRewrite = ref<string | null>(null);
 const showHtml = ref<Record<string, boolean>>({});
 
 const pendingDraft = computed(() => [...messages.value].reverse().find((m) => m.kind === 'ai_draft' && m.status === 'pending') ?? null);
@@ -88,6 +90,7 @@ async function send(status?: string) {
       await api.post(`/conversations/${props.id}/reply`, { text: text.value, attachmentIds: pendingAttachments.value.map((a) => a.id), ...(status && { status }) });
     }
     text.value = '';
+    beforeRewrite.value = null;
     pendingAttachments.value = [];
     emit('changed');
     await load();
@@ -175,6 +178,23 @@ async function translate(m: Message) {
     ElMessage.error(errorText(e));
   }
 }
+async function rewrite(style: string) {
+  if (!text.value.trim()) return;
+  rewriting.value = true;
+  try {
+    const r = await api.post<{ text: string }>(`/conversations/${props.id}/rewrite`, { text: text.value, style });
+    beforeRewrite.value = text.value;
+    text.value = r.text;
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    rewriting.value = false;
+  }
+}
+function undoRewrite() {
+  if (beforeRewrite.value !== null) text.value = beforeRewrite.value;
+  beforeRewrite.value = null;
+}
 async function summarize() {
   try {
     summary.value = (await api.post<{ summary: string }>(`/conversations/${props.id}/summarize`)).summary;
@@ -206,7 +226,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
         <div class="avatar" :style="{ background: hue(conv.customer.email ?? conv.customer.id) }">{{ initials(conv.customer.name ?? conv.customer.email) }}</div>
         <div class="grow">
           <div class="title ellipsis">{{ conv.customer.name || conv.customer.email || t('Visitor') }} <span class="muted">#{{ conv.number }}</span></div>
-          <div class="muted small ellipsis">{{ conv.subject }} · {{ conv.channel.name }}</div>
+          <div class="muted small ellipsis">{{ conv.subject }} · {{ conv.channel.name }}<span v-if="conv.sla?.breached" class="sla-late"> · {{ t('SLA overdue') }}</span><span v-else-if="conv.sla?.dueAt"> · {{ t('Reply due') }} {{ dateTime(conv.sla.dueAt) }}</span></div>
         </div>
         <el-select v-if="can('inbox.manage')" :model-value="conv.assignee?.id ?? ''" size="small" style="width: 150px" :placeholder="t('Assign')" clearable @update:model-value="patch({ assigneeId: $event || null })">
           <el-option v-for="a in agents" :key="a.id" :label="a.displayName" :value="a.id" />
@@ -308,6 +328,18 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
         </div>
         <div class="row" style="margin-top: 8px">
           <label v-if="mode === 'reply'" class="attach"><el-icon><Paperclip /></el-icon><input type="file" multiple hidden @change="upload" /></label>
+          <el-dropdown v-if="mode === 'reply'" trigger="click" :disabled="!text.trim() || rewriting" @command="rewrite">
+            <el-button size="small" text :loading="rewriting" :disabled="!text.trim()">{{ t('Rewrite') }}</el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item command="friendly">{{ t('Friendlier') }}</el-dropdown-item>
+                <el-dropdown-item command="formal">{{ t('More formal') }}</el-dropdown-item>
+                <el-dropdown-item command="shorter">{{ t('Shorter') }}</el-dropdown-item>
+                <el-dropdown-item command="fix">{{ t('Fix spelling & grammar') }}</el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
+          <el-button v-if="beforeRewrite !== null" size="small" text @click="undoRewrite">{{ t('Undo rewrite') }}</el-button>
           <span class="grow" />
           <el-button v-if="mode === 'reply' && can('inbox.manage')" size="small" :disabled="!text.trim()" @click="send('resolved')">{{ t('Send and resolve') }}</el-button>
           <el-button type="primary" size="small" :loading="sending" :disabled="!text.trim()" @click="send()">{{ mode === 'note' ? t('Add note') : t('Send') }}</el-button>
@@ -339,6 +371,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
 .meta { display: flex; gap: 10px; color: var(--ch-muted); margin-top: 4px; align-items: center; flex-wrap: wrap; }
 .meta a { cursor: pointer; }
 .failed { color: #e5484d; }
+.sla-late { color: #e5484d; font-weight: 600; }
 .translation { border-top: 1px dashed var(--ch-border); margin-top: 6px; padding-top: 6px; opacity: 0.9; }
 .html { width: 100%; min-height: 240px; border: 1px solid var(--ch-border); border-radius: 6px; margin-top: 6px; background: #fff; }
 .atts { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }

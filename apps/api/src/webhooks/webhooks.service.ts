@@ -22,6 +22,7 @@ export const WEBHOOK_EVENTS = [
   'message.created',
   'ai.auto_replied',
   'ai.handoff',
+  'conversation.sla_breached',
 ] as const;
 export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
 
@@ -130,6 +131,7 @@ export class WebhooksService implements OnModuleInit {
     if (e.type === 'conversation.created') out.push({ type: 'conversation.created', data: await this.conversationData(e.conversationId) });
     else if (e.type === 'conversation.status_changed') out.push({ type: 'conversation.status_changed', data: { ...base, ...e.data } });
     else if (e.type === 'ai.handoff') out.push({ type: 'ai.handoff', data: { ...base, ...e.data } });
+    else if (e.type === 'conversation.sla_breached') out.push({ type: 'conversation.sla_breached', data: { ...base, ...e.data } });
     else if (e.type === 'message.created' && e.messageId && e.public) {
       const m = await this.db.selectFrom('messages').selectAll().where('id', '=', e.messageId).executeTakeFirst();
       if (!m) return;

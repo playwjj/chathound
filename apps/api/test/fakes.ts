@@ -121,6 +121,10 @@ function model(path: string, body: any) {
     return answer(JSON.stringify({ intent, confidence, language: zh ? 'zh-CN' : 'en', orderNumbers }));
   }
   if (sys.startsWith('Reply with the single word')) return answer('OK');
+  if (sys.startsWith('You edit')) {
+    const raw = String(body.messages.at(-1)?.content ?? '').replace(/<\/?reply>/g, '').trim();
+    return answer(`Edited (${/Make it shorter/.test(sys) ? 'shorter' : /formal/.test(sys) ? 'formal' : 'other'}): ${raw}`);
+  }
   if (sys.startsWith('Translate') || sys.startsWith('Summarise')) return answer('[translated] ' + text.slice(0, 50));
   // Reply generation.
   const toolMsgs = body.messages.filter((m: any) => m.role === 'tool');

@@ -8,7 +8,7 @@ import { PageQuery } from '../common/pagination.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { PipelineService } from '../automation/pipeline.service.js';
 import { AiSettingsService } from './ai-settings.service.js';
-import { AiService } from './ai.service.js';
+import { AiService, REWRITE_STYLES, type RewriteStyle } from './ai.service.js';
 import { AiRunsService } from './runs.service.js';
 
 class EndpointDto {
@@ -44,6 +44,10 @@ class SendDraftDto {
 class TranslateDto {
   @ApiProperty() @IsString() @MaxLength(20_000) text: string;
   @ApiProperty({ example: 'zh-CN' }) @IsString() @MaxLength(32) target: string;
+}
+class RewriteDto {
+  @ApiProperty() @IsString() @MaxLength(20_000) text: string;
+  @ApiProperty({ enum: REWRITE_STYLES }) @IsIn(REWRITE_STYLES) style: RewriteStyle;
 }
 class RunsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
@@ -114,6 +118,14 @@ export class AiController {
   async translate(@Param('id') id: string, @Body() dto: TranslateDto) {
     const conv = await this.conversations.row(id);
     return this.ai.translate(conv.store_id, dto.text, dto.target, id);
+  }
+
+  /** Tone / proofreading for the agent's own reply text (returned, not sent). */
+  @Post('conversations/:id/rewrite')
+  @HttpCode(200)
+  @RequirePermissions('inbox.reply')
+  rewrite(@Param('id') id: string, @Body() dto: RewriteDto) {
+    return this.ai.rewrite(id, dto.text, dto.style);
   }
 
   @Post('conversations/:id/summarize')

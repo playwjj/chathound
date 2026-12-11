@@ -122,6 +122,12 @@ export class StoresService {
         }
       }
     }
+    if (dto.autoReply?.sla) {
+      const sla = dto.autoReply.sla;
+      if (!Number.isFinite(sla.minutes) || sla.minutes < 1 || sla.minutes > 10_080) throw invalid('SLA minutes are 1 to 10080');
+      if (sla.priority && !['high', 'urgent'].includes(sla.priority)) throw invalid('SLA priority is high or urgent');
+      if (sla.assignTo && !(await this.db.selectFrom('users').select('id').where('id', '=', sla.assignTo).executeTakeFirst())) throw invalid('Unknown agent for SLA escalation');
+    }
     await this.db
       .updateTable('stores')
       .set({

@@ -7,7 +7,7 @@ import { newId } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
 import type { Page } from '../common/pagination.js';
 
-export type AiPurpose = 'classify' | 'reply' | 'embed' | 'translate' | 'test' | 'summarize';
+export type AiPurpose = 'classify' | 'reply' | 'embed' | 'translate' | 'test' | 'summarize' | 'rewrite';
 /**
  * What happened to the AI output:
  * classified / embedded / translated / tested: utility runs
@@ -17,7 +17,7 @@ export type AiPurpose = 'classify' | 'reply' | 'embed' | 'translate' | 'test' | 
  * skipped: AI chose not to answer (e.g. greeting needs no reply)
  * error: the provider failed
  */
-export type Disposition = 'classified' | 'embedded' | 'translated' | 'tested' | 'summarized' | 'auto_sent' | 'draft' | 'sent_as_is' | 'edited' | 'discarded' | 'handoff' | 'skipped' | 'error';
+export type Disposition = 'classified' | 'embedded' | 'translated' | 'tested' | 'summarized' | 'rewritten' | 'auto_sent' | 'draft' | 'sent_as_is' | 'edited' | 'discarded' | 'handoff' | 'skipped' | 'error';
 
 export interface RunInput {
   storeId: string;

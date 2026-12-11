@@ -78,9 +78,10 @@ export class ImportsService {
     jobs.register({ type: 'import.run', maxAttempts: 1, run: (ctx) => this.run(ctx.job.payload.runId) });
   }
 
-  async list(storeId?: string) {
+  async list(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('import_runs').selectAll().orderBy('created_at', 'desc').limit(50);
     if (storeId) q = q.where('store_id', '=', storeId);
+    if (storeIds) q = q.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map(runView);
   }
 

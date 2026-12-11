@@ -135,6 +135,12 @@ export class Widget {
     };
     this.fields.hidden = true;
     const form = h('div', { class: 'f' }, this.toggle, this.fields);
+    if (cfg.returnRequests !== false) {
+      const ret = h('button', { class: 'lk ret', type: 'button' }, t.returnLink);
+      ret.onclick = () => this.openReturn();
+      this.fields.before(ret);
+    }
+    this.formEl = form;
     this.renderToggle();
 
     // Composer
@@ -157,6 +163,7 @@ export class Widget {
     clipBtn.onclick = () => fileIn.click();
     this.chips = h('div', { class: 'chips' });
     const composer = h('div', { class: 'c' }, clipBtn, fileIn, this.input, sendBtn);
+    this.composerEl = composer;
 
     this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, form, this.chips, composer);
     this.panel.hidden = true;
@@ -176,6 +183,116 @@ export class Widget {
   }
 
   private chips!: HTMLElement;
+  private formEl!: HTMLElement;
+  private composerEl!: HTMLElement;
+  private returnEl: HTMLElement | null = null;
+
+  /** Chat parts hidden while the return form is shown. */
+  private chatParts(): HTMLElement[] {
+    return [this.list, this.formEl, this.chips, this.composerEl];
+  }
+
+  private closeReturn(): void {
+    this.returnEl?.remove();
+    this.returnEl = null;
+    for (const el of this.chatParts()) el.hidden = false;
+  }
+
+  /** "Return or exchange" form: becomes a message in the chat; people approve returns. */
+  private openReturn(): void {
+    if (this.returnEl) return;
+    const t = this.t;
+    const field = (label: string, el: HTMLElement) => h('label', null, label, el);
+    const order = h('input', { type: 'text', maxlength: '64', autocomplete: 'off' });
+    const email = h('input', { type: 'email', maxlength: '200', autocomplete: 'email' });
+    email.value = this.identity.email || '';
+    const items = h('textarea', { maxlength: '1000' });
+    const reason = h('select');
+    for (const [value, label] of Object.entries(t.reasons)) reason.append(h('option', { value }, label));
+    const want = h('select', null, h('option', { value: 'refund' }, t.refund), h('option', { value: 'exchange' }, t.exchange));
+    const details = h('textarea', { maxlength: '2000' });
+    const chips = h('div', { class: 'chips' });
+    const photos: Array<{ id: string | null }> = [];
+    const fileIn = h('input', { type: 'file', accept: 'image/png,image/jpeg,image/gif,image/webp,image/heic', multiple: '', hidden: '' }) as HTMLInputElement;
+    fileIn.onchange = async () => {
+      for (const f of Array.from(fileIn.files ?? []).slice(0, 5 - photos.length)) {
+        const entry: { id: string | null } = { id: null };
+        const chip = h('span', { class: 'chip' }, `${t.uploading} ${f.name}`);
+        chips.append(chip);
+        photos.push(entry);
+        try {
+          if (f.size > 10 * 1024 * 1024) throw new ApiError(400, 'too_big', t.fileTooBig);
+          await this.session();
+          entry.id = (await this.authed(() => this.api.upload(f))).id;
+          chip.textContent = f.name;
+        } catch (e) {
+          chip.textContent = `${f.name}: ${e instanceof ApiError && e.message ? e.message : t.uploadFailed}`;
+          photos.splice(photos.indexOf(entry), 1);
+        }
+      }
+      fileIn.value = '';
+    };
+    const addPhotos = h('button', { class: 'lk', type: 'button' }, t.photos);
+    addPhotos.onclick = () => fileIn.click();
+    const msg = h('p', { class: 'nt e' });
+    msg.hidden = true;
+    const submit = h('button', { class: 'btn', type: 'submit' }, t.submitReturn);
+    const cancel = h('button', { class: 'btn sec', type: 'button' }, t.cancel);
+    cancel.onclick = () => this.closeReturn();
+    const formEl = h(
+      'form',
+      { class: 'rf', novalidate: '' },
+      h('h3', null, t.returnTitle),
+      h('p', { class: 'nt' }, t.returnIntro),
+      field(t.orderNumber, order),
+      field(t.orderEmail, email),
+      field(t.items, items),
+      field(t.reason, reason),
+      field(t.want, want),
+      field(t.details, details),
+      h('div', null, addPhotos, fileIn, chips),
+      msg,
+      h('div', { class: 'row' }, cancel, submit),
+    );
+    formEl.onsubmit = async (e) => {
+      e.preventDefault();
+      const em = email.value.trim();
+      if (!order.value.trim() || !items.value.trim() || !EMAIL_RE.test(em)) {
+        msg.textContent = t.fillRequired;
+        msg.hidden = false;
+        return;
+      }
+      submit.setAttribute('disabled', '');
+      msg.hidden = true;
+      try {
+        await this.session();
+        this.goLive();
+        await this.authed(() =>
+          this.api.req('POST', '/return-request', {
+            orderNumber: order.value.trim(),
+            email: em,
+            items: items.value.trim(),
+            reason: reason.value,
+            resolution: want.value,
+            ...(details.value.trim() && { note: details.value.trim() }),
+            ...(photos.some((p) => p.id) && { attachmentIds: photos.flatMap((p) => (p.id ? [p.id] : [])) }),
+          }, true),
+        );
+        this.identify({ email: em });
+        this.closeReturn();
+        this.append(this.bubble('bot', null, t.returnSent));
+        void this.load();
+      } catch (err) {
+        msg.textContent = err instanceof ApiError && err.message ? err.message : t.failed;
+        msg.hidden = false;
+        submit.removeAttribute('disabled');
+      }
+    };
+    for (const el of this.chatParts()) el.hidden = true;
+    this.returnEl = formEl;
+    this.composerEl.after(formEl);
+    order.focus();
+  }
   /** Uploaded, waiting to go out with the next message. */
   private staged: Array<{ id: string | null; filename: string; chip: HTMLElement }> = [];
 

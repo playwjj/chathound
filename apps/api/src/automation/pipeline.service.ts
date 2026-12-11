@@ -170,7 +170,7 @@ export class PipelineService implements OnApplicationShutdown {
     if (created && autoCfg.autoAssign?.enabled) {
       const fresh = await this.db.selectFrom('conversations').select('assignee_id').where('id', '=', conversationId).executeTakeFirst();
       if (fresh && !fresh.assignee_id) {
-        const agent = await this.assignment.pick();
+        const agent = await this.assignment.pick(conv.store_id);
         if (agent) {
           await this.conversations.systemUpdate(conversationId, { assignee_id: agent });
           const name = (await this.db.selectFrom('users').select('display_name').where('id', '=', agent).executeTakeFirst())?.display_name;

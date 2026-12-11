@@ -5,6 +5,7 @@ export interface WidgetConfig {
   greeting: string;
   requireEmail: boolean;
   offlineMode: 'message' | 'hide';
+  returnRequests?: boolean;
   online: boolean;
 }
 

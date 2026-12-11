@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { Client, drain, rawEmail, resetDatabase, startApp, testEnv } from './helpers.js';
-import { fakeModel, fakeShop, installFakes, shopifyOrder } from './fakes.js';
+import { fakeClaude, fakeModel, fakeShop, installFakes, shopifyOrder } from './fakes.js';
 
 testEnv();
 
@@ -224,5 +224,129 @@ describe('M3-M5: commerce, AI guardrails, knowledge, widget', () => {
     assert.equal(msgs.filter((m) => m.direction === 'out').length, 0);
     const runs = await c.get(`/v1/ai-runs?conversationId=${id}`);
     assert.equal(runs.body.data[0].disposition, 'error');
+  });
+
+  it('native Claude API: tool calls, thinking replayed, prompt caching, fallbacks; no Claude embeddings', async () => {
+    const bad = await c.patch(`/v1/stores/${storeId}/ai-settings`, { embedding: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'k', model: 'claude-opus-5-5' } });
+    assert.equal(bad.status, 422);
+    const r = await c.patch(`/v1/stores/${storeId}/ai-settings`, {
+      main: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'sk-ant-test-4242', model: 'claude-opus-5-5', inputPrice: 4, outputPrice: 20 },
+      fast: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'sk-ant-test-4242', model: 'claude-haiku-5-5' },
+      autoReply: false,
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.main.kind, 'anthropic');
+    const t = (await c.post(`/v1/stores/${storeId}/ai-settings/test`, { which: 'main' })).body;
+    assert.equal(t.ok, true, JSON.stringify(t));
+    fakeClaude.requests.length = 0;
+    const openaiCalls = fakeModel.requests.filter((q) => q.path.endsWith('/chat/completions')).length;
+
+    const id = await mail('ann@example.com', 'Order again', 'Where is my order #1001?');
+    const draft = (await messages(id)).find((m) => m.kind === 'ai_draft');
+    assert.ok(draft, 'a draft from Claude');
+    assert.match(draft.text, /JD0123456789/);
+    assert.equal(fakeModel.requests.filter((q) => q.path.endsWith('/chat/completions')).length, openaiCalls, 'nothing went to the OpenAI-compatible endpoint');
+
+    const reqs = fakeClaude.requests;
+    for (const q of reqs) {
+      assert.ok([q.headers.get('x-api-key'), q.headers.get('authorization')].some((v) => v?.endsWith('sk-ant-test-4242')));
+      assert.ok(q.headers.get('anthropic-version'));
+      assert.ok(!('temperature' in q.body), 'no sampling parameters');
+      assert.ok(!q.body.messages.some((m: any) => m.role === 'system'), 'system prompt is top-level');
+      assert.deepEqual(q.body.cache_control, { type: 'ephemeral' });
+    }
+    const classify = reqs.find((q) => q.body.model === 'claude-haiku-5-5');
+    assert.ok(classify, 'the fast model classifies');
+    assert.ok(!('fallbacks' in classify.body));
+    const replies = reqs.filter((q) => q.body.model === 'claude-opus-5-5');
+    assert.equal(replies.length, 2, 'tool call, then the answer');
+    assert.equal(replies[0].body.fallbacks, 'default');
+    assert.match(replies[0].headers.get('anthropic-beta') ?? '', /server-side-fallback-2026-07-01/);
+    assert.ok(replies[0].body.tools.some((t: any) => t.name === 'get_order' && t.input_schema));
+    const second = replies[1].body.messages;
+    const assistant = second.find((m: any) => m.role === 'assistant');
+    assert.equal(assistant.content[0].type, 'thinking');
+    assert.equal(assistant.content[0].signature, 'sig-2', 'thinking block replayed unchanged');
+    const results = second.at(-1);
+    assert.equal(results.role, 'user');
+    assert.equal(results.content[0].type, 'tool_result');
+    assert.equal(results.content[0].tool_use_id, assistant.content.find((b: any) => b.type === 'tool_use').id);
+
+    const run = (await c.get(`/v1/ai-runs/${draft.aiRunId}`)).body;
+    assert.equal(run.model, 'claude-opus-5-5');
+    assert.ok(run.cost > 0, "cost estimated from the configured prices");
+  });
+
+  it('widget return request: tagged message, order check for agents only, can be turned off', async () => {
+    const w = new Client(base);
+    const key = widget.publicKey;
+    const cfg = await w.req('GET', `/v1/widget/${key}/config`, undefined, { origin: 'https://shop.test' });
+    assert.equal(cfg.body.returnRequests, true);
+    const start = async () => {
+      const s = await w.req('POST', `/v1/widget/${key}/session`, {}, { origin: 'https://shop.test' });
+      return { origin: 'https://shop.test', 'x-visitor-token': s.body.visitorToken };
+    };
+    const ask = (h: Record<string, string>, body: Record<string, unknown>) =>
+      w.req('POST', `/v1/widget/${key}/return-request`, { orderNumber: '#1001', email: 'ann@example.com', items: 'Trail runner, size 42', reason: 'wrong_size', resolution: 'exchange', ...body }, h);
+    const noteOf = async (convId: string) => (await messages(convId)).find((m) => m.kind === 'note' && /Return request check/.test(m.text))?.text ?? '';
+
+    const h1 = await start();
+    assert.equal((await ask(h1, { reason: 'bored' })).status, 422);
+    const r = await ask(h1, { orderNumber: '1001', email: 'Ann@Example.com', note: 'Too small' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await drain(app);
+    const conv = (await c.get(`/v1/conversations/${r.body.conversationId}`)).body;
+    assert.ok(conv.tags.includes('return-request'));
+    const first = (await messages(conv.id)).find((m) => m.direction === 'in');
+    assert.match(first.text, /Return request \(exchange\)\nOrder: #1001\nItems: Trail runner, size 42\nReason: Wrong size or fit\nNote: Too small/);
+    assert.match(await noteOf(conv.id), /✓ Order #1001 matches/);
+    // The visitor sees their own request, never the order check.
+    const seen = (await w.req('GET', `/v1/widget/${key}/messages`, undefined, h1)).body;
+    const texts = JSON.stringify(seen);
+    assert.match(texts, /Return request/);
+    assert.doesNotMatch(texts, /Return request check|matches|JD0123456789/);
+
+    const h2 = await start();
+    const wrong = await ask(h2, { email: 'mallory@example.com' });
+    assert.equal(wrong.status, 201);
+    assert.match(await noteOf(wrong.body.conversationId), /exists but the email given \(mallory@example.com\) does not match/);
+    const h3 = await start();
+    const missing = await ask(h3, { orderNumber: '#999999' });
+    assert.match(await noteOf(missing.body.conversationId), /not among the synced orders/);
+
+    await c.patch(`/v1/channels/${widget.id}`, { settings: { returnRequests: false } });
+    assert.equal((await w.req('GET', `/v1/widget/${key}/config`, undefined, { origin: 'https://shop.test' })).body.returnRequests, false);
+    assert.equal((await ask(await start(), {})).status, 404);
+  });
+
+  it('Prometheus metrics: token with metrics.read only, queue, AI calls by provider, SSE', async () => {
+    const scrape = (token?: string) => fetch(`${base}/metrics`, { headers: token ? { authorization: `Bearer ${token}` } : {} });
+    assert.equal((await scrape()).status, 401);
+    const other = (await c.post('/v1/tokens', { name: 'reader', permissions: ['inbox.read'] })).body.token;
+    assert.equal((await scrape(other)).status, 403);
+    const tok = await c.post('/v1/tokens', { name: 'prometheus', permissions: ['metrics.read'] });
+    assert.equal(tok.status, 201, JSON.stringify(tok.body));
+    const ctrl = new AbortController();
+    const sse = await fetch(`${base}/v1/events/stream`, { headers: { cookie: (c as any).cookie }, signal: ctrl.signal });
+    assert.equal(sse.status, 200);
+    const res = await scrape(tok.body.token);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get('content-type') ?? '', /^text\/plain; version=0\.0\.4/);
+    const text = await res.text();
+    ctrl.abort();
+    for (const re of [
+      /^chathound_info\{version="[^"]+"\} 1$/m,
+      /^chathound_jobs\{status="queued"\} \d+$/m,
+      /^chathound_jobs_oldest_due_seconds \d+$/m,
+      /^chathound_conversations\{status="open"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="openai",outcome="ok",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="openai",outcome="error",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_requests_total\{kind="anthropic",outcome="ok",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_ai_request_duration_seconds_bucket\{kind="anthropic",le="\+Inf",purpose="chat"\} [1-9]\d*$/m,
+      /^chathound_jobs_processed_total\{outcome="succeeded",type="[a-z_.]+"\} [1-9]\d*$/m,
+      /^chathound_sse_connections\{kind="agent"\} 1$/m,
+      /^# TYPE chathound_ai_request_duration_seconds histogram$/m,
+    ]) assert.match(text, re);
+    assert.equal((await fetch(`${base}/v1/metrics`, { headers: { authorization: `Bearer ${tok.body.token}` } })).status, 404);
   });
 });

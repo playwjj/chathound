@@ -1,4 +1,6 @@
+import { metrics } from '../common/metrics.js';
 import { external } from '../common/http.js';
+import { anthropicChat } from './anthropic.js';
 
 /**
  * OpenAI-compatible client (OpenAI, gateways, Workers AI, Ollama...): base
@@ -6,6 +8,8 @@ import { external } from '../common/http.js';
  * tools) and embeddings.
  */
 export interface ModelEndpoint {
+  /** 'openai' = OpenAI-compatible (default); 'anthropic' = native Claude Messages API. */
+  kind?: 'openai' | 'anthropic';
   baseUrl: string;
   apiKey: string;
   model: string;
@@ -20,6 +24,8 @@ export interface ChatMessage {
   tool_calls?: ToolCall[];
   tool_call_id?: string;
   name?: string;
+  /** Claude's own content blocks for this assistant turn, replayed unchanged on the next request. */
+  anthropicContent?: unknown[];
 }
 
 export interface ToolCall {
@@ -86,12 +92,21 @@ export async function chat(
   messages: ChatMessage[],
   opts: { tools?: ToolSpec[]; json?: boolean; temperature?: number; maxTokens?: number; timeoutMs?: number } = {},
 ): Promise<ChatResult> {
+  if (ep.kind === 'anthropic') return metrics.timeAi('anthropic', 'chat', () => anthropicChat(ep, messages, opts));
+  return metrics.timeAi('openai', 'chat', () => openaiChat(ep, messages, opts));
+}
+
+async function openaiChat(
+  ep: ModelEndpoint,
+  messages: ChatMessage[],
+  opts: { tools?: ToolSpec[]; json?: boolean; temperature?: number; maxTokens?: number; timeoutMs?: number },
+): Promise<ChatResult> {
   const data = await post(
     ep,
     '/chat/completions',
     {
       model: ep.model,
-      messages,
+      messages: messages.map(({ anthropicContent: _a, ...m }) => m),
       temperature: opts.temperature ?? 0.2,
       ...(opts.maxTokens && { max_tokens: opts.maxTokens }),
       ...(opts.tools?.length && { tools: opts.tools, tool_choice: 'auto' }),
@@ -109,7 +124,8 @@ export async function chat(
 }
 
 export async function embed(ep: ModelEndpoint, input: string[]): Promise<{ vectors: number[][]; tokens: number }> {
-  const data = await post(ep, '/embeddings', { model: ep.model, input }, 60_000);
+  if (ep.kind === 'anthropic') throw new ProviderError('Claude has no embeddings API: use an OpenAI-compatible embedding endpoint');
+  const data = await metrics.timeAi('openai', 'embed', () => post(ep, '/embeddings', { model: ep.model, input }, 60_000));
   const rows = (data?.data ?? []) as Array<{ index: number; embedding: number[] }>;
   if (rows.length !== input.length) throw new ProviderError('Embedding endpoint returned the wrong number of vectors');
   rows.sort((a, b) => a.index - b.index);

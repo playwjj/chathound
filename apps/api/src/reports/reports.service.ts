@@ -20,7 +20,7 @@ function median(xs: number[]): number | null {
 export class ReportsService {
   constructor(@Inject(DATABASE) private readonly db: Database) {}
 
-  async team(q: { storeId?: string; from: Date; to: Date }) {
+  async team(q: { storeId?: string; storeIds?: string[]; from: Date; to: Date }) {
     let convQ = this.db
       .selectFrom('conversations')
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
@@ -28,6 +28,7 @@ export class ReportsService {
       .where('conversations.created_at', '>=', q.from)
       .where('conversations.created_at', '<', q.to);
     if (q.storeId) convQ = convQ.where('conversations.store_id', '=', q.storeId);
+    if (q.storeIds) convQ = convQ.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const convs = await convQ.execute();
 
     // First outbound message per conversation decides who answered first (agent or AI).
@@ -55,13 +56,16 @@ export class ReportsService {
       .where('messages.created_at', '<', q.to)
       .groupBy(['messages.sender_id', 'messages.sender_type']);
     if (q.storeId) replyQ = replyQ.where('conversations.store_id', '=', q.storeId);
+    if (q.storeIds) replyQ = replyQ.where('conversations.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const replies = await replyQ.execute();
 
     let csatQ = this.db.selectFrom('csat_surveys').select(['assignee_id', 'rating']).where('status', '=', 'answered').where('responded_at', '>=', q.from).where('responded_at', '<', q.to);
     if (q.storeId) csatQ = csatQ.where('store_id', '=', q.storeId);
+    if (q.storeIds) csatQ = csatQ.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const ratings = await csatQ.execute();
     let sentQ = this.db.selectFrom('csat_surveys').select((eb) => eb.fn.countAll<number>().as('n')).where('sent_at', '>=', q.from).where('sent_at', '<', q.to);
     if (q.storeId) sentQ = sentQ.where('store_id', '=', q.storeId);
+    if (q.storeIds) sentQ = sentQ.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const surveysSent = Number((await sentQ.executeTakeFirstOrThrow()).n);
 
     const users = await this.db.selectFrom('users').select(['id', 'display_name']).execute();
@@ -129,7 +133,7 @@ export class ReportsService {
    * AI quality from the run audit: per intent how drafts fared with agents,
    * and the questions the AI could not answer for lack of knowledge.
    */
-  async aiQuality(q: { storeId?: string; from: Date; to: Date }) {
+  async aiQuality(q: { storeId?: string; storeIds?: string[]; from: Date; to: Date }) {
     let runsQ = this.db
       .selectFrom('ai_runs')
       .select(['intent', 'tier', 'disposition', 'tool_calls', 'input_summary', 'conversation_id', 'error', 'created_at'])
@@ -139,6 +143,7 @@ export class ReportsService {
       .orderBy('created_at', 'desc')
       .limit(5000);
     if (q.storeId) runsQ = runsQ.where('store_id', '=', q.storeId);
+    if (q.storeIds) runsQ = runsQ.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     const runs = await runsQ.execute();
 
     const byIntent = new Map<string, Record<string, number>>();
@@ -200,7 +205,7 @@ export class ReportsService {
     };
   }
 
-  async csatComments(q: { storeId?: string; from: Date; to: Date }) {
+  async csatComments(q: { storeId?: string; storeIds?: string[]; from: Date; to: Date }) {
     let query = this.db
       .selectFrom('csat_surveys')
       .innerJoin('conversations', 'conversations.id', 'csat_surveys.conversation_id')
@@ -212,6 +217,7 @@ export class ReportsService {
       .orderBy('csat_surveys.responded_at', 'desc')
       .limit(100);
     if (q.storeId) query = query.where('csat_surveys.store_id', '=', q.storeId);
+    if (q.storeIds) query = query.where('csat_surveys.store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     return (await query.execute()).map((r) => ({ rating: r.rating, comment: r.comment, respondedAt: r.responded_at, conversationId: r.conversation_id, number: r.number, agent: r.display_name }));
   }
 }

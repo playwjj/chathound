@@ -119,6 +119,49 @@ docker compose exec api node dist/cli.js unlock <username>           # 清除登
 - `pnpm test`：API 端到端测试（真实 MariaDB，外部服务为进程内替身）。
 - `pnpm e2e`：浏览器测试（Playwright），对一个以 `CHATHOUND_FAKE_EXTERNAL=1` 启动的实例运行：登录、收件箱回复与备注、快捷键、系统健康提示条、widget 收发与评分。CI 每次推送都跑；本地可加 `PW_CHANNEL=chrome` 使用已安装的 Chrome。
 
+## 店铺权限（v1.6）
+
+- 设置 → 客服：为客服选择「负责的店铺」，留空 = 全部店铺（已有用户默认如此）。超级管理员始终可见全部。
+- 限定店铺的客服（及其创建的 API 令牌）只能看到这些店铺的会话、消息、顾客、订单、知识库、快捷回复（含全店通用的）、自动化、渠道、店铺连接、AI 设置与运行记录、报表、导入、系统健康问题与实时推送；访问其他店铺的资源一律 404。实现集中在 `auth/access.service.ts`。
+- 指派与自动分配只会给能访问该店铺的客服。
+- 限定店铺的管理员不能创建店铺、不能创建不限店铺的客服、不能授予自己没有的店铺、不能修改范围超出自己的用户。
+
+## 附件对象存储（v1.6）
+
+- 设置 `S3_BUCKET` 等环境变量后，新附件写入 S3 兼容存储（AWS S3、Cloudflare R2、阿里云 OSS、MinIO 等），数据库中键为 `s3:<key>`；未设置则仍存于数据卷。
+- 切换无需迁移：旧的本地附件照常读取。导入上传的临时文件始终在本地。
+- 自带最小 SigV4 客户端（`common/s3.ts`，无 SDK 依赖），签名已对照 AWS 文档示例校验。下载经 API 鉴权后转发，不暴露预签名链接。
+- 清理孤儿上传、顾客数据删除时同步删除存储中的对象。
+
+## 原生 Claude 接入（v1.6）
+
+- 设置 → AI：主模型 / 快速模型可选「Claude API」或「OpenAI 兼容」。选 Claude 时默认 `https://api.anthropic.com`，模型可选 `claude-opus-5-5`（默认）、`claude-sonnet-5-5`、`claude-haiku-5-5`（快速模型默认），自动填入官方价格用于成本估算；也可手填其他模型 ID。
+- 实现：`ai/anthropic.ts`，使用官方 `@anthropic-ai/sdk`，经 `external.fetch` 发出（测试可替换）。系统提示放顶层；工具结果以 `tool_result` 回传；Claude 返回的内容块（含 thinking 块）在工具循环中原样回放；启用自动提示缓存；不发送 temperature（新模型已不接受）；`max_tokens` 至少 16000（thinking 计入其中，只按实际产生计费）。
+- 支持的新模型（Opus 5.5、Sonnet 5.5 等）启用服务端拒答回退（`fallbacks: "default"`）：若安全分类器拒答，同一次调用内自动改由回退模型作答。
+- Claude 没有向量接口：知识库向量模型仍需 OpenAI 兼容接口，或留空使用关键词检索。
+
+## widget 退换货申请（v1.6）
+
+- widget 底部「申请退货或换货」：访客填写订单号、下单邮箱、商品、原因（尺码不合适/破损/与描述不符/发错/不想要/其他）、退款或换货、补充说明，可附最多 5 张照片。
+- 提交后成为访客的一条结构化消息（AI 与客服照常处理），会话打上 `return-request` 标签；系统按已同步订单核对订单号与邮箱，结果（匹配 / 邮箱不符 / 未找到）以内部备注只给客服看。访客仍是匿名的，看不到任何订单数据。
+- 审批与退款始终由人工完成。渠道设置 `returnRequests: false` 可关闭此入口。
+- 「从我的订单中选择」需要已验证的访客身份，目前 widget 没有这一机制，暂未提供。
+
+## Prometheus 指标（v1.6）
+
+- `GET /metrics`（Prometheus 文本格式，不带 `/v1` 前缀）。在「设置 → API 令牌」创建仅含 `metrics.read` 权限的令牌，抓取时带 `Authorization: Bearer chk_…`。限定店铺的账号不可读（指标覆盖全部店铺）。
+- 抓取时从数据库计算：`chathound_jobs{status}`、`chathound_jobs_due`、`chathound_jobs_oldest_due_seconds`（积压）、`chathound_jobs_failed_24h`、`chathound_conversations{status}`、`chathound_conversations_unassigned`、`chathound_health_issues{severity}`、`chathound_info{version}`。
+- 进程内累计（重启归零）：`chathound_ai_requests_total{kind,purpose,outcome}`、`chathound_ai_request_duration_seconds`（直方图）、`chathound_email_sent_total{outcome}`、`chathound_jobs_processed_total{type,outcome}`、`chathound_sse_connections{kind}`。
+- 示例告警：`chathound_jobs_oldest_due_seconds > 300`（任务处理卡住）、`increase(chathound_email_sent_total{outcome="failed"}[1h]) > 0`、`rate(chathound_ai_requests_total{outcome="error"}[10m]) > 0.1`。
+
+```yaml
+scrape_configs:
+  - job_name: chathound
+    metrics_path: /metrics
+    authorization: { credentials: chk_xxx }
+    static_configs: [{ targets: ['chathound:3000'] }]
+```
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

@@ -1,3 +1,4 @@
+import { metrics } from '../common/metrics.js';
 import { HttpStatus, Inject, Injectable, Logger } from '@nestjs/common';
 import { simpleParser, type ParsedMail, type AddressObject } from 'mailparser';
 import nodemailer from 'nodemailer';
@@ -250,10 +251,12 @@ export class EmailService {
         attachments: await Promise.all(atts.map(async (a) => ({ filename: a.filename, contentType: a.content_type, content: await this.files.read(a.file_key) }))),
       };
       await this.transport(channel).sendMail(mail);
+      metrics.emailSent.inc({ outcome: 'sent' });
       await this.conversations.markDelivery(msg.id, 'sent', null, outId);
       return { to: contact.email };
     } catch (e) {
       const final = e instanceof PermanentJobError || attempt >= maxAttempts;
+      metrics.emailSent.inc({ outcome: final ? 'failed' : 'retry' });
       if (final) await this.conversations.markDelivery(msg.id, 'failed', e instanceof Error ? e.message : String(e));
       throw e;
     }

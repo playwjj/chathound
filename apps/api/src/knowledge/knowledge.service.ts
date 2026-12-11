@@ -111,9 +111,10 @@ export class KnowledgeService {
     return a;
   }
 
-  async list(q: { page: number; pageSize: number; storeId?: string; source?: string; q?: string }): Promise<Page<unknown>> {
+  async list(q: { page: number; pageSize: number; storeId?: string; storeIds?: string[]; source?: string; q?: string }): Promise<Page<unknown>> {
     let query = this.db.selectFrom('kb_articles');
     if (q.storeId) query = query.where('store_id', '=', q.storeId);
+    if (q.storeIds) query = query.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.source) query = query.where('source', '=', q.source);
     if (q.q) {
       const like = `%${q.q.replace(/[%_\\]/g, '\\$&')}%`;

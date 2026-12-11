@@ -72,9 +72,10 @@ export class CommerceService {
     return c;
   }
 
-  async list(storeId?: string) {
+  async list(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('commerce_connections').selectAll().orderBy('created_at');
     if (storeId) q = q.where('store_id', '=', storeId);
+    if (storeIds) q = q.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map((c) => this.view(c));
   }
 

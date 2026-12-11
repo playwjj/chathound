@@ -8,6 +8,7 @@ export interface Me {
   email: string | null;
   language: string;
   availability: 'online' | 'away';
+  storeIds: string[] | null;
   notifications: { emailOnMention: boolean; emailOnAssign: boolean };
   mustChangePassword: boolean;
   twoFactor: { policy: 'off' | 'optional' | 'required'; enabled: boolean; setupRequired: boolean };

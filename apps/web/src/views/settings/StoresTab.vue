@@ -51,7 +51,7 @@ function toggleDay(d: string, on: boolean) {
   <div>
     <div class="row" style="margin-bottom: 16px">
       <h1 class="grow" style="margin: 0">{{ t('Stores') }}</h1>
-      <el-button type="primary" @click="create">{{ t('New store') }}</el-button>
+      <el-button v-if="!session.me?.storeIds" type="primary" @click="create">{{ t('New store') }}</el-button>
     </div>
     <el-empty v-if="!store" :description="t('No store yet.')" />
     <el-form v-else label-position="top" class="card" style="max-width: 720px">

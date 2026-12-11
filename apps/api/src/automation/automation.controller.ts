@@ -4,6 +4,7 @@ import { IsBoolean, IsInt, IsObject, IsOptional, IsString, MaxLength, MinLength 
 import { CurrentActor, type Actor } from '../auth/actor.js';
 import { RequirePermissions } from '../auth/decorators.js';
 import { AutomationService, type RuleActions, type RuleConditions } from './automation.service.js';
+import { AccessService } from '../auth/access.service.js';
 
 class RuleDto {
   @ApiProperty() @IsString() storeId: string;
@@ -28,26 +29,33 @@ class RulesQuery {
 @Controller('automation-rules')
 @RequirePermissions('automation.manage')
 export class AutomationController {
-  constructor(private readonly automation: AutomationService) {}
+  constructor(
+    private readonly automation: AutomationService,
+    private readonly access: AccessService,
+  ) {}
 
   @Get()
-  list(@Query() q: RulesQuery) {
-    return this.automation.list(q.storeId);
+  list(@CurrentActor() actor: Actor, @Query() q: RulesQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.automation.list(s.storeId, s.storeIds);
   }
 
   @Post()
   create(@CurrentActor() actor: Actor, @Body() dto: RuleDto) {
+    this.access.assertStore(actor, dto.storeId);
     return this.automation.create(actor, dto);
   }
 
   @Patch(':id')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateRuleDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateRuleDto) {
+    await this.access.rule(actor, id);
     return this.automation.update(actor, id, dto);
   }
 
   @Delete(':id')
   @HttpCode(204)
   async remove(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.rule(actor, id);
     await this.automation.remove(actor, id);
   }
 }

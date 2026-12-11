@@ -76,7 +76,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   app.use(express.json({ limit: '5mb', verify: captureRaw }));
   app.use(bodyParserErrors);
   app.use(cookieParser());
-  app.setGlobalPrefix('v1', { exclude: [{ path: 'healthz', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('v1', { exclude: [{ path: 'healthz', method: RequestMethod.GET }, { path: 'metrics', method: RequestMethod.GET }] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, errorHttpStatusCode: 422 }));
   app.useGlobalFilters(new ErrorFilter());
 

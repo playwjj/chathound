@@ -1,5 +1,4 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { unlink } from 'node:fs/promises';
 import { DATABASE, type Database } from '../db/database.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
@@ -129,7 +128,7 @@ export class PrivacyService {
       }
       await this.audit.record(actor, { action: 'customer.erased', entityType: 'customer', entityId: id, changes: counts }, trx);
     });
-    for (const key of files) await unlink(this.files.path(key)).catch(() => {});
+    for (const key of files) await this.files.remove(key).catch(() => {});
     return counts;
   }
 }

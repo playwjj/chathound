@@ -10,6 +10,7 @@ import { SettingsService } from './settings/settings.service.js';
 import { SYSTEM_ACTOR } from './auth/actor.js';
 import { AuthGuard } from './auth/auth.guard.js';
 import { AuthService } from './auth/auth.service.js';
+import { AccessService } from './auth/access.service.js';
 import { Public, RequirePermissions } from './auth/decorators.js';
 import { validatePasswordStrength } from './auth/password.js';
 import { ApiError, notFound } from './common/errors.js';
@@ -149,6 +150,7 @@ export class SystemController {
   providers: [
     Bootstrap,
     AuthService,
+    AccessService,
     TwoFactorService,
     SettingsService,
     { provide: APP_GUARD, useClass: AuthGuard },

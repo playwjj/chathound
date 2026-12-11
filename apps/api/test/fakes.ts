@@ -159,11 +159,54 @@ function model(path: string, body: any) {
   return answer(JSON.stringify({ reply: `Hi!${summary || ' Happy to help.'}`, citations: sources, handoff: false, handoff_reason: null }));
 }
 
+/**
+ * Fake Claude Messages API: translates to the fake model above (same scripted
+ * answers) and back, adding a thinking block to every answer so tests can
+ * check it is replayed unchanged.
+ */
+export const fakeClaude = { requests: [] as Array<{ headers: Headers; body: any }> };
+
+async function claude(init: RequestInit, body: any): Promise<Response> {
+  fakeClaude.requests.push({ headers: new Headers(init.headers as Record<string, string>), body });
+  const h = new Headers(init.headers as Record<string, string>);
+  if (!h.get('x-api-key') && !/^Bearer .+/.test(h.get('authorization') ?? '')) return json({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }, 401);
+  const messages: any[] = body.system ? [{ role: 'system', content: body.system }] : [];
+  for (const m of body.messages) {
+    const blocks = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : m.content;
+    if (m.role === 'user') {
+      for (const b of blocks) messages.push(b.type === 'tool_result' ? { role: 'tool', tool_call_id: b.tool_use_id, content: b.content } : { role: 'user', content: b.text });
+    } else {
+      const calls = blocks.filter((b: any) => b.type === 'tool_use').map((b: any) => ({ id: b.id, type: 'function', function: { name: b.name, arguments: JSON.stringify(b.input) } }));
+      messages.push({ role: 'assistant', content: blocks.filter((b: any) => b.type === 'text').map((b: any) => b.text).join('') || null, ...(calls.length && { tool_calls: calls }) });
+    }
+  }
+  const tools = (body.tools ?? []).map((t: any) => ({ type: 'function', function: { name: t.name, description: t.description, parameters: t.input_schema } }));
+  const res = await model('/v1/chat/completions', { model: body.model, messages, tools });
+  fakeModel.requests.pop(); // logged as a Claude request, not an OpenAI one
+  const data = (await res.json()) as any;
+  if (!res.ok) return json({ type: 'error', error: { type: 'invalid_request_error', message: data.error.message } }, 400);
+  const msg = data.choices[0].message;
+  const content: any[] = [{ type: 'thinking', thinking: '', signature: `sig-${fakeClaude.requests.length}` }];
+  if (msg.content) content.push({ type: 'text', text: msg.content });
+  for (const c of msg.tool_calls ?? []) content.push({ type: 'tool_use', id: c.id, name: c.function.name, input: JSON.parse(c.function.arguments) });
+  return json({
+    id: `msg_${fakeClaude.requests.length}`,
+    type: 'message',
+    role: 'assistant',
+    model: body.model,
+    content,
+    stop_reason: msg.tool_calls?.length ? 'tool_use' : 'end_turn',
+    stop_sequence: null,
+    usage: { input_tokens: 80, output_tokens: 20, cache_read_input_tokens: 20, cache_creation_input_tokens: 0 },
+  });
+}
+
 export function installFakes() {
   return async (url: string, init: RequestInit): Promise<Response> => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     if (url.includes('.myshopify.com/admin/api/')) return shopify(body);
     if (url.startsWith('https://llm.test/')) return model(new URL(url).pathname, body);
+    if (url.startsWith('https://claude.test/v1/messages')) return claude(init, body);
     return new Response('not found', { status: 404 });
   };
 }

@@ -10,6 +10,7 @@ import { AssignmentService } from './automation/assignment.service.js';
 import { MaintenanceService } from './maintenance/maintenance.service.js';
 import { HealthService } from './maintenance/health.service.js';
 import { HealthController } from './maintenance/health.controller.js';
+import { MetricsController } from './maintenance/metrics.controller.js';
 import { CommerceController } from './commerce/commerce.controller.js';
 import { CommerceService } from './commerce/commerce.service.js';
 import { EmailController } from './email/email.controller.js';
@@ -29,7 +30,7 @@ import { WidgetController } from './widget/widget.controller.js';
 import { WidgetService } from './widget/widget.service.js';
 
 export const FEATURE_MODULES: any[] = [];
-export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController, ImportsController, HealthController];
+export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController, ImportsController, HealthController, MetricsController];
 export const FEATURE_PROVIDERS: any[] = [
   EmailService,
   CommerceService,

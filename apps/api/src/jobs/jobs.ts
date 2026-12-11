@@ -1,3 +1,4 @@
+import { metrics } from '../common/metrics.js';
 import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { hostname } from 'node:os';
 import { sql } from 'kysely';
@@ -252,10 +253,12 @@ export class JobsService implements OnApplicationShutdown {
         .set({ status: 'succeeded', result: result === undefined ? null : JSON.stringify(result), finished_at: new Date(), locked_by: null })
         .where('id', '=', job.id)
         .execute();
+      metrics.jobsProcessed.inc({ type: job.type, outcome: 'succeeded' });
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       const permanent = e instanceof PermanentJobError;
       const final = permanent || job.attempts >= job.max_attempts;
+      metrics.jobsProcessed.inc({ type: job.type, outcome: final ? 'failed' : 'retry' });
       await this.log(job.id, 'error', message).catch(() => {});
       await this.db
         .updateTable('jobs')

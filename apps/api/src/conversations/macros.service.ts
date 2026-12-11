@@ -24,9 +24,10 @@ export class MacrosService {
     private readonly audit: AuditService,
   ) {}
 
-  async list(storeId?: string) {
+  async list(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('macros').selectAll().orderBy('name');
     if (storeId) q = q.where((eb) => eb.or([eb('store_id', '=', storeId), eb('store_id', 'is', null)]));
+    if (storeIds) q = q.where((eb) => eb.or([eb('store_id', 'in', storeIds.length ? storeIds : ['-']), eb('store_id', 'is', null)]));
     return (await q.execute()).map(macroView);
   }
 

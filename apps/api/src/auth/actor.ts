@@ -9,6 +9,8 @@ export interface Actor {
   name: string;
   userId: string | null;
   permissions: string[];
+  /** Stores this actor may see; null = all. */
+  storeIds?: string[] | null;
   sessionId?: string;
   mustChangePassword?: boolean;
   /** Two-factor sign-in is required and this user has not set it up yet. */

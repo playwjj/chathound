@@ -34,6 +34,8 @@ export interface WidgetChannelSettings {
   requireEmail: boolean;
   /** Outside business hours: collect a message + email instead of live chat. */
   offlineMode: 'message' | 'hide';
+  /** Offer the "Return or exchange" form in the widget. */
+  returnRequests: boolean;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null, imap: null };
@@ -44,6 +46,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetChannelSettings = {
   allowedOrigins: [],
   requireEmail: false,
   offlineMode: 'message',
+  returnRequests: true,
 };
 
 export function storeView(s: StoresTable) {
@@ -69,8 +72,10 @@ export class StoresService {
     private readonly audit: AuditService,
   ) {}
 
-  async list() {
-    const rows = await this.db.selectFrom('stores').selectAll().where('archived_at', 'is', null).orderBy('created_at').execute();
+  async list(storeIds?: string[] | null) {
+    let q = this.db.selectFrom('stores').selectAll().where('archived_at', 'is', null).orderBy('created_at');
+    if (storeIds) q = q.where('id', 'in', storeIds.length ? storeIds : ['-']);
+    const rows = await q.execute();
     return rows.map(storeView);
   }
 
@@ -181,9 +186,10 @@ export class StoresService {
     };
   }
 
-  async listChannels(storeId?: string) {
+  async listChannels(storeId?: string, storeIds?: string[]) {
     let q = this.db.selectFrom('channels').selectAll().orderBy('created_at');
     if (storeId) q = q.where('store_id', '=', storeId);
+    if (storeIds) q = q.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     return (await q.execute()).map((c) => this.channelView(c));
   }
 

@@ -5,7 +5,7 @@ import { api, errorText } from '../../api';
 import { session } from '../../session';
 import { t } from '../../i18n';
 
-type Ep = { baseUrl: string; apiKey: string; model: string; inputPrice: number; outputPrice: number; masked: string | null; on: boolean };
+type Ep = { kind: 'openai' | 'anthropic'; baseUrl: string; apiKey: string; model: string; inputPrice: number; outputPrice: number; masked: string | null; on: boolean };
 const view = ref<any>(null);
 const eps = reactive<Record<'main' | 'fast' | 'embedding', Ep>>({
   main: blank(),
@@ -15,15 +15,38 @@ const eps = reactive<Record<'main' | 'fast' | 'embedding', Ep>>({
 const form = reactive({ monthlyBudget: 0, enabled: false, autoReply: false, disabledIntents: [] as string[], drafts: true, shareOrderData: true, minConfidence: 0.75, styleGuide: '' });
 const testing = ref('');
 
+/** Claude models with list prices (USD per 1M tokens), offered when the Claude API is picked. */
+const claudeModels = [
+  { id: 'claude-opus-5-5', input: 4, output: 20 },
+  { id: 'claude-sonnet-5-5', input: 2, output: 10 },
+  { id: 'claude-haiku-5-5', input: 0.1, output: 0.5 },
+];
+function setKind(k: 'main' | 'fast' | 'embedding', kind: 'openai' | 'anthropic') {
+  const e = eps[k];
+  e.kind = kind;
+  if (kind === 'anthropic') {
+    e.baseUrl = 'https://api.anthropic.com';
+    pickClaude(k, k === 'fast' ? 'claude-haiku-5-5' : 'claude-opus-5-5');
+  } else {
+    e.baseUrl = 'https://api.openai.com/v1';
+    e.model = '';
+  }
+}
+function pickClaude(k: 'main' | 'fast' | 'embedding', id: string) {
+  const m = claudeModels.find((x) => x.id === id);
+  eps[k].model = id;
+  if (m) Object.assign(eps[k], { inputPrice: m.input, outputPrice: m.output });
+}
+
 function blank(): Ep {
-  return { baseUrl: 'https://api.openai.com/v1', apiKey: '', model: '', inputPrice: 0, outputPrice: 0, masked: null, on: false };
+  return { kind: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: '', model: '', inputPrice: 0, outputPrice: 0, masked: null, on: false };
 }
 
 async function load() {
   view.value = await api.get(`/stores/${session.storeId}/ai-settings`);
   for (const k of ['main', 'fast', 'embedding'] as const) {
     const v = view.value[k];
-    Object.assign(eps[k], v ? { baseUrl: v.baseUrl, model: v.model, inputPrice: v.inputPrice, outputPrice: v.outputPrice, masked: v.apiKey, apiKey: '', on: true } : { ...blank(), on: false });
+    Object.assign(eps[k], v ? { kind: v.kind ?? 'openai', baseUrl: v.baseUrl, model: v.model, inputPrice: v.inputPrice, outputPrice: v.outputPrice, masked: v.apiKey, apiKey: '', on: true } : { ...blank(), on: false });
   }
   Object.assign(form, {
     enabled: view.value.enabled,
@@ -41,7 +64,7 @@ onMounted(load);
 function epBody(k: 'main' | 'fast' | 'embedding') {
   const e = eps[k];
   if (!e.on) return null;
-  return { baseUrl: e.baseUrl, model: e.model, inputPrice: Number(e.inputPrice) || 0, outputPrice: Number(e.outputPrice) || 0, ...(e.apiKey && { apiKey: e.apiKey }) };
+  return { kind: e.kind, baseUrl: e.baseUrl, model: e.model, inputPrice: Number(e.inputPrice) || 0, outputPrice: Number(e.outputPrice) || 0, ...(e.apiKey && { apiKey: e.apiKey }) };
 }
 async function save() {
   try {
@@ -73,7 +96,7 @@ const labels: Record<string, string> = { main: 'Main model (replies)', fast: 'Fa
 <template>
   <div v-if="view" style="max-width: 820px">
     <h1>{{ t('AI') }}</h1>
-    <p class="muted">{{ t('Bring your own key: any OpenAI-compatible endpoint (OpenAI, gateways, Workers AI, local Ollama). Keys are encrypted and never shown again.') }}</p>
+    <p class="muted">{{ t('Bring your own key: the Claude API, or any OpenAI-compatible endpoint (OpenAI, gateways, Workers AI, local Ollama). Keys are encrypted and never shown again.') }}</p>
 
     <div v-for="k in (['main', 'fast', 'embedding'] as const)" :key="k" class="card block">
       <div class="row">
@@ -83,9 +106,17 @@ const labels: Record<string, string> = { main: 'Main model (replies)', fast: 'Fa
       </div>
       <p v-if="k === 'fast' && !eps.fast.on" class="muted small">{{ t('Uses the main model.') }}</p>
       <p v-if="k === 'embedding' && !eps.embedding.on" class="muted small">{{ t('Without embeddings the knowledge base uses keyword search.') }}</p>
+      <el-radio-group v-if="k !== 'embedding' && (k === 'main' || eps[k].on)" :model-value="eps[k].kind" size="small" class="kind" @update:model-value="(v: unknown) => setKind(k, v as 'openai' | 'anthropic')">
+        <el-radio-button value="anthropic">{{ t('Claude API') }}</el-radio-button>
+        <el-radio-button value="openai">{{ t('OpenAI-compatible') }}</el-radio-button>
+      </el-radio-group>
+      <p v-if="k === 'embedding' && eps.embedding.on" class="muted small">{{ t('Claude has no embeddings API: use an OpenAI-compatible embedding model here.') }}</p>
       <div v-if="k === 'main' || eps[k].on" class="grid">
         <el-input v-model="eps[k].baseUrl" :placeholder="t('Base URL')" />
-        <el-input v-model="eps[k].model" :placeholder="t('Model name')" />
+        <el-select v-if="eps[k].kind === 'anthropic'" :model-value="eps[k].model" filterable allow-create @update:model-value="(v: string) => pickClaude(k, v)">
+          <el-option v-for="m in claudeModels" :key="m.id" :label="m.id" :value="m.id" />
+        </el-select>
+        <el-input v-else v-model="eps[k].model" :placeholder="t('Model name')" />
         <el-input v-model="eps[k].apiKey" type="password" show-password :placeholder="eps[k].masked ?? t('API key (empty for local models)')" />
         <div class="row">
           <el-input v-model="eps[k].inputPrice" :placeholder="t('$/1M input')"><template #prepend>{{ t('In') }}</template></el-input>
@@ -145,4 +176,5 @@ h3 { margin: 0 0 4px; font-size: 15px; }
 .tiers td { padding: 4px 8px 4px 0; vertical-align: top; font-size: 13px; }
 .intents { display: flex; flex-wrap: wrap; gap: 4px 12px; padding-left: 24px; }
 @media (max-width: 700px) { .grid { grid-template-columns: 1fr; } }
+.kind { margin: 6px 0 10px; }
 </style>

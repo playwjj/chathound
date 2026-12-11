@@ -5,6 +5,8 @@ import { CurrentActor, type Actor } from '../auth/actor.js';
 import { RequirePermissions } from '../auth/decorators.js';
 import type { AutoReplySettings, BusinessHours } from './business-hours.js';
 import { StoresService, type ChannelKind } from './stores.service.js';
+import { AccessService } from '../auth/access.service.js';
+import { ApiError } from '../common/errors.js';
 
 class StoreDto {
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(128) name: string;
@@ -37,28 +39,35 @@ class ChannelsQuery {
 @ApiTags('stores')
 @Controller('stores')
 export class StoresController {
-  constructor(private readonly stores: StoresService) {}
+  constructor(
+    private readonly stores: StoresService,
+    private readonly access: AccessService,
+  ) {}
 
   /** Any signed-in user can see the stores (inbox filter). */
   @Get()
-  list() {
-    return this.stores.list();
+  list(@CurrentActor() actor: Actor) {
+    return this.stores.list(actor.storeIds);
   }
 
   @Get(':id')
-  get(@Param('id') id: string) {
+  get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    this.access.assertStore(actor, id);
     return this.stores.get(id);
   }
 
   @Post()
   @RequirePermissions('stores.manage')
   create(@CurrentActor() actor: Actor, @Body() dto: StoreDto) {
+    // A new store would be invisible to someone limited to existing stores.
+    if (actor.storeIds) throw new ApiError(403, 'forbidden', 'Only administrators with access to all stores can create stores');
     return this.stores.create(actor, dto);
   }
 
   @Patch(':id')
   @RequirePermissions('stores.manage')
   update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateStoreDto) {
+    this.access.assertStore(actor, id);
     return this.stores.update(actor, id, dto);
   }
 
@@ -66,12 +75,14 @@ export class StoresController {
   @HttpCode(204)
   @RequirePermissions('stores.manage')
   async archive(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    this.access.assertStore(actor, id);
     await this.stores.archive(actor, id);
   }
 
   @Post(':id/channels')
   @RequirePermissions('stores.manage')
   createChannel(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: ChannelDto) {
+    this.access.assertStore(actor, id);
     return this.stores.createChannel(actor, id, dto);
   }
 }
@@ -79,21 +90,27 @@ export class StoresController {
 @ApiTags('stores')
 @Controller('channels')
 export class ChannelsController {
-  constructor(private readonly stores: StoresService) {}
+  constructor(
+    private readonly stores: StoresService,
+    private readonly access: AccessService,
+  ) {}
 
   @Get()
-  list(@Query() q: ChannelsQuery) {
-    return this.stores.listChannels(q.storeId);
+  list(@CurrentActor() actor: Actor, @Query() q: ChannelsQuery) {
+    const s = this.access.scope(actor, q.storeId);
+    return this.stores.listChannels(s.storeId, s.storeIds);
   }
 
   @Get(':id')
-  async get(@Param('id') id: string) {
+  async get(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.channel(actor, id);
     return this.stores.channelView(await this.stores.channelRow(id));
   }
 
   @Patch(':id')
   @RequirePermissions('stores.manage')
-  update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateChannelDto) {
+  async update(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: UpdateChannelDto) {
+    await this.access.channel(actor, id);
     return this.stores.updateChannel(actor, id, dto);
   }
 
@@ -101,7 +118,8 @@ export class ChannelsController {
   @Post(':id/rotate-inbound-secret')
   @HttpCode(200)
   @RequirePermissions('stores.manage')
-  rotate(@CurrentActor() actor: Actor, @Param('id') id: string) {
+  async rotate(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.channel(actor, id);
     return this.stores.rotateInboundSecret(actor, id);
   }
 }

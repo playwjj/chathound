@@ -58,6 +58,14 @@ export class AuthService {
     return [...set].sort();
   }
 
+  /** Stores a user is limited to; null = all (no rows, or a super admin). */
+  async storesForUser(userId: string, permissions?: string[]): Promise<string[] | null> {
+    const perms = permissions ?? (await this.permissionsForUser(userId));
+    if (perms.includes(WILDCARD)) return null;
+    const rows = await this.db.selectFrom('user_stores').select('store_id').where('user_id', '=', userId).execute();
+    return rows.length ? rows.map((r) => r.store_id) : null;
+  }
+
   async login(username: string, password: string, ip: string | null, userAgent: string | null): Promise<LoginResult> {
     const wait = await this.limiter.blockedFor(ip, username);
     if (wait > 0) throw new ApiError(HttpStatus.TOO_MANY_REQUESTS, 'too_many_requests', `Too many failed attempts, retry in ${wait}s`);
@@ -181,12 +189,14 @@ export class AuthService {
         .where('id', '=', id)
         .execute();
     }
+    const permissions = await this.permissionsForUser(row.uid);
     return {
       kind: 'user',
       id: row.uid,
       name: row.display_name || row.username,
       userId: row.uid,
-      permissions: await this.permissionsForUser(row.uid),
+      permissions,
+      storeIds: await this.storesForUser(row.uid, permissions),
       sessionId: row.sid,
       mustChangePassword: toBool(row.must_change_password),
       twoFactorSetupRequired: !row.totp_secret && (await this.settings.get()).twoFactor === 'required',
@@ -211,7 +221,8 @@ export class AuthService {
     if (!row.last_used_at || now.getTime() - row.last_used_at.getTime() > 60_000) {
       await this.db.updateTable('api_tokens').set({ last_used_at: now, last_used_ip: ip }).where('id', '=', row.id).execute();
     }
-    return { kind: 'token', id: row.id, name: `token:${row.name}`, userId: row.created_by, permissions: effective, ip };
+    // A token sees what its creator may see.
+    return { kind: 'token', id: row.id, name: `token:${row.name}`, userId: row.created_by, permissions: effective, storeIds: await this.storesForUser(row.created_by, owner), ip };
   }
 
   async me(actor: Actor) {
@@ -230,6 +241,7 @@ export class AuthService {
       email: user.email,
       language: user.language,
       mustChangePassword: toBool(user.must_change_password),
+      storeIds: actor.storeIds ?? null,
       availability: user.availability,
       notifications: { emailOnMention: user.notify_email_mention === 1, emailOnAssign: user.notify_email_assign === 1 },
       twoFactor: { policy: twoFactor, enabled: !!user.totp_secret, setupRequired: !user.totp_secret && twoFactor === 'required' },

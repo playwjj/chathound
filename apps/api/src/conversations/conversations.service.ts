@@ -589,6 +589,9 @@ export class ConversationsService {
       if (dto.tags) await this.writeTags(trx, id, dto.tags);
       await this.audit.record(actor, { action: 'conversation.updated', entityType: 'conversation', entityId: id, changes: dto }, trx);
     });
+    if (dto.assigneeId && dto.assigneeId !== conv.assignee_id) {
+      this.events.emit({ type: 'conversation.assigned', storeId: conv.store_id, conversationId: id, data: { assigneeId: dto.assigneeId, byId: actor.userId, by: actor.name } });
+    }
     if (dto.assigneeId !== undefined && dto.assigneeId !== conv.assignee_id) {
       const name = dto.assigneeId
         ? (await this.db.selectFrom('users').select('display_name').where('id', '=', dto.assigneeId).executeTakeFirst())?.display_name
@@ -643,10 +646,13 @@ export class ConversationsService {
   }
 
   /** System-side changes (automation, AI triage): no permission checks, audited as system. */
-  async systemUpdate(id: string, patch: ConversationPatch) {
+  async systemUpdate(id: string, patch: ConversationPatch, by = 'Automation') {
     const conv = await this.row(id);
     await this.db.updateTable('conversations').set({ ...patch, updated_at: new Date() }).where('id', '=', id).execute();
     this.events.emit({ type: 'conversation.updated', storeId: conv.store_id, conversationId: id });
+    if (typeof patch.assignee_id === 'string' && patch.assignee_id !== conv.assignee_id) {
+      this.events.emit({ type: 'conversation.assigned', storeId: conv.store_id, conversationId: id, data: { assigneeId: patch.assignee_id, byId: null, by } });
+    }
   }
 
   /** Wake snoozed conversations whose time has come. */

@@ -22,6 +22,7 @@ import { ConversationsService } from './conversations/conversations.service.js';
 import { MacrosService } from './conversations/macros.service.js';
 import { CustomersController } from './customers/customers.controller.js';
 import { CustomersService } from './customers/customers.service.js';
+import { PrivacyService } from './customers/privacy.service.js';
 import { DATABASE, type Database } from './db/database.js';
 import { migrateToLatest } from './db/migrate.js';
 import { EventsController } from './events/events.controller.js';
@@ -155,6 +156,7 @@ export class SystemController {
     JobsService,
     StoresService,
     CustomersService,
+    PrivacyService,
     ConversationsService,
     MacrosService,
     AttachmentsService,

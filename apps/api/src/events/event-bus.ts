@@ -16,7 +16,8 @@ export interface HelpdeskEvent {
     | 'conversation.status_changed'
     | 'ai.handoff'
     | 'note.mentioned'
-    | 'conversation.sla_breached';
+    | 'conversation.sla_breached'
+    | 'conversation.assigned';
   storeId: string;
   conversationId: string;
   messageId?: string;

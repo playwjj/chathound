@@ -22,6 +22,7 @@ import { ReportsController } from './reports/reports.controller.js';
 import { ReportsService } from './reports/reports.service.js';
 import { ImportsController } from './imports/imports.controller.js';
 import { ImportsService } from './imports/imports.service.js';
+import { NotifyService } from './notifications/notify.service.js';
 import { WidgetController } from './widget/widget.controller.js';
 import { WidgetService } from './widget/widget.service.js';
 
@@ -44,4 +45,5 @@ export const FEATURE_PROVIDERS: any[] = [
   CsatService,
   ReportsService,
   ImportsService,
+  NotifyService,
 ];

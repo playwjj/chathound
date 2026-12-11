@@ -48,7 +48,8 @@ export class CsatService implements OnModuleInit {
     const conv = await this.db
       .selectFrom('conversations')
       .innerJoin('stores', 'stores.id', 'conversations.store_id')
-      .select(['conversations.id', 'conversations.store_id', 'conversations.customer_id', 'conversations.assignee_id', 'conversations.first_response_at', 'stores.auto_reply'])
+      .innerJoin('channels', 'channels.id', 'conversations.channel_id')
+      .select(['conversations.id', 'conversations.store_id', 'conversations.customer_id', 'conversations.assignee_id', 'conversations.first_response_at', 'stores.auto_reply', 'channels.kind'])
       .where('conversations.id', '=', conversationId)
       .executeTakeFirst();
     if (!conv) return null;
@@ -63,6 +64,15 @@ export class CsatService implements OnModuleInit {
       .where('created_at', '>', new Date(Date.now() - 24 * 3600_000))
       .executeTakeFirst();
     if (recent) return null;
+    // Website chats are asked inside the widget (works without an email address).
+    if (conv.kind === 'widget') {
+      const id = newId();
+      await this.db
+        .insertInto('csat_surveys')
+        .values({ id, store_id: conv.store_id, conversation_id: conv.id, customer_id: conv.customer_id, assignee_id: conv.assignee_id, token_hash: sha256(randomToken(24)), email: '', status: 'widget', rating: null, comment: null, created_at: new Date(), sent_at: new Date(), responded_at: null })
+        .execute();
+      return id;
+    }
     const contact = await this.customers.contactEmail(conv.customer_id);
     if (!contact) return null;
     const token = randomToken(24);
@@ -132,6 +142,24 @@ export class CsatService implements OnModuleInit {
   async answer(token: string, ip: string | null, dto: { rating: number; comment?: string }) {
     await this.limiter.enforce(`csat:${ip}`, 30, 3600_000, 'ratings');
     const s = await this.byToken(token);
+    await this.answerSurvey(s, dto);
+    return this.view(token);
+  }
+
+  /** The widget's rating for the visitor's latest conversation, if one is being asked. */
+  async widgetState(conversationId: string) {
+    const s = await this.db.selectFrom('csat_surveys').select(['status', 'rating']).where('conversation_id', '=', conversationId).where('status', 'in', ['widget', 'answered']).orderBy('created_at', 'desc').executeTakeFirst();
+    return s ? { asked: true, rating: s.rating } : { asked: false, rating: null };
+  }
+
+  async answerFromWidget(conversationId: string, dto: { rating: number; comment?: string }) {
+    const s = await this.db.selectFrom('csat_surveys').selectAll().where('conversation_id', '=', conversationId).where('status', 'in', ['widget', 'answered']).orderBy('created_at', 'desc').executeTakeFirst();
+    if (!s) throw notFound('Survey');
+    await this.answerSurvey(s, dto);
+    return { rating: dto.rating };
+  }
+
+  private async answerSurvey(s: { id: string; sent_at: Date | null; conversation_id: string }, dto: { rating: number; comment?: string }) {
     if (!Number.isInteger(dto.rating) || dto.rating < 1 || dto.rating > 5) throw invalid('Rating is 1 to 5');
     if (s.sent_at && Date.now() - s.sent_at.getTime() > 30 * 86400_000) throw new ApiError(HttpStatus.GONE, 'expired', 'This survey has expired');
     await this.db
@@ -166,7 +194,6 @@ export class CsatService implements OnModuleInit {
         .execute();
       this.bus.emit({ type: 'conversation.updated', storeId: conv.store_id, conversationId: conv.id });
     }
-    return this.view(token);
   }
 
   /** CSAT for a conversation (sidebar). */

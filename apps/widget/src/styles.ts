@@ -31,6 +31,11 @@ button{font:inherit;color:inherit}
 .bu a{color:inherit;text-decoration:underline}
 .at{display:block;font-size:12px;opacity:.85;margin-top:4px}
 .pe .bu{opacity:.6}
+.rate{align-self:stretch;margin:4px 0;padding:10px;border-radius:12px;background:var(--sf);display:flex;flex-direction:column;gap:8px;align-items:center;text-align:center}
+.rate .faces{display:flex;gap:6px}
+.rate .faces button{font-size:24px;line-height:1;background:none;border:2px solid transparent;border-radius:10px;padding:2px 4px;cursor:pointer;filter:grayscale(.5)}
+.rate .faces button:hover,.rate .faces button.on{border-color:var(--b);filter:none}
+.rate textarea{width:100%;box-sizing:border-box;min-height:44px;font:inherit;border-radius:8px;border:1px solid var(--bd,#ddd);padding:6px;background:transparent;color:inherit}
 .mt{font-size:11px;color:var(--mu);margin:3px 6px 0}
 .mt.e{color:var(--er)}
 .lk{background:none;border:0;padding:0;cursor:pointer;text-decoration:underline;color:inherit;font-size:inherit}

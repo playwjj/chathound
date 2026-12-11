@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 import { clientIp } from '../auth/actor.js';
 import { Public } from '../auth/decorators.js';
@@ -22,6 +22,10 @@ class IdentifyDto {
 }
 class MessagesQuery {
   @ApiPropertyOptional({ description: '0 = background poll, do not mark replies as read' }) @IsOptional() @IsIn(['0', '1']) seen?: string;
+}
+class RateDto {
+  @ApiProperty({ minimum: 1, maximum: 5 }) @IsInt() @Min(1) @Max(5) rating: number;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) comment?: string;
 }
 class StreamQuery {
   @ApiProperty() @IsString() token: string;
@@ -66,6 +70,13 @@ export class WidgetController {
     await this.widget.markSeen(await this.widget.visitor(key, origin, token));
   }
 
+  /** Rate the latest (resolved) chat, when the store asks for ratings. */
+  @Post('rate')
+  @HttpCode(200)
+  async rate(@Param('key') key: string, @Body() dto: RateDto, @Req() req: Request, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
+    return this.widget.rate(await this.widget.visitor(key, origin, token), clientIp(req), dto);
+  }
+
   @Post('identify')
   @HttpCode(200)
   async identify(@Param('key') key: string, @Body() dto: IdentifyDto, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
@@ -86,6 +97,10 @@ export class WidgetController {
       if (e.type === 'conversation.created' && e.storeId === v.channel.store_id) {
         // A conversation this visitor just opened.
         void this.widget.visitorConversationIds(v).then((ids) => ids.forEach((id) => own.add(id)));
+        return;
+      }
+      if (e.type === 'conversation.status_changed' && own.has(e.conversationId)) {
+        res.write(`event: status\ndata: ${JSON.stringify({ status: (e.data as { to?: string })?.to ?? null })}\n\n`);
         return;
       }
       if (e.type !== 'message.created' || !e.public || !own.has(e.conversationId) || !e.messageId) return;

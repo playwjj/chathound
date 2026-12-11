@@ -9,6 +9,7 @@ import { ConversationsService } from '../conversations/conversations.service.js'
 import { CustomersService } from '../customers/customers.service.js';
 import { DEFAULT_WIDGET_SETTINGS, type WidgetChannelSettings } from '../stores/stores.service.js';
 import { isOpen, type BusinessHours } from '../stores/business-hours.js';
+import { CsatService } from '../csat/csat.service.js';
 
 export interface Visitor {
   channel: ChannelRow;
@@ -28,6 +29,7 @@ export class WidgetService {
     private readonly customers: CustomersService,
     private readonly conversations: ConversationsService,
     private readonly limiter: RateLimiter,
+    private readonly csat: CsatService,
   ) {}
 
   async channel(publicKey: string, origin: string | undefined) {
@@ -98,12 +100,23 @@ export class WidgetService {
   }
 
   /** seen=false: background poll with the panel closed; does not count as the visitor having read replies. */
+  /** The latest conversation, resolved or not: the visitor keeps seeing the thread (and can rate it). */
+  private async latestConversation(v: Visitor) {
+    return this.db
+      .selectFrom('conversations')
+      .select(['id', 'status'])
+      .where('customer_id', '=', v.customerId)
+      .where('channel_id', '=', v.channel.id)
+      .orderBy('last_message_at', 'desc')
+      .executeTakeFirst();
+  }
+
   async messages(v: Visitor, seen = true) {
-    const conv = await this.currentConversation(v);
-    if (!conv) return { conversationId: null, messages: [] };
+    const conv = await this.latestConversation(v);
+    if (!conv) return { conversationId: null, messages: [], rating: { asked: false, rating: null } };
     if (seen) await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conv.id).execute();
     const msgs = await this.conversations.messages(conv.id, { publicOnly: true });
-    return { conversationId: conv.id, status: conv.status, messages: msgs.map((m) => this.publicMessage(m)) };
+    return { conversationId: conv.id, status: conv.status, messages: msgs.map((m) => this.publicMessage(m)), rating: await this.csat.widgetState(conv.id) };
   }
 
   publicMessage(m: { id: string; direction: string; senderType: string; senderName: string | null; text: string; createdAt: Date; attachments: Array<{ filename: string }> }) {
@@ -140,6 +153,13 @@ export class WidgetService {
       senderName: customer.name,
     });
     return { conversationId: res.conversationId, messageId: res.messageId };
+  }
+
+  async rate(v: Visitor, ip: string | null, dto: { rating: number; comment?: string }) {
+    await this.limiter.enforce(`widget-rate:${ip}`, 20, 3600_000, 'ratings');
+    const conv = await this.latestConversation(v);
+    if (!conv) throw invalid('Nothing to rate');
+    return this.csat.answerFromWidget(conv.id, dto);
   }
 
   async identify(v: Visitor, dto: { name?: string; email?: string }) {

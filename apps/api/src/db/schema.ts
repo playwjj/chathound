@@ -20,6 +20,8 @@ export interface UsersTable {
   totp_last_step: Generated<number | null>;
   availability: Generated<string>;
   last_assigned_at: Generated<Ts | null>;
+  notify_email_mention: Generated<Bool>;
+  notify_email_assign: Generated<Bool>;
   created_at: Ts;
   updated_at: Ts;
 }

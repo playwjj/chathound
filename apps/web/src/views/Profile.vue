@@ -15,6 +15,13 @@ async function refresh2fa() {
   settingUp.value = false;
   await loadSession();
 }
+async function setNotify(key: 'emailOnMention' | 'emailOnAssign', v: boolean) {
+  try {
+    session.me = await api.patch('/auth/me', { [key]: v });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
 async function disable2fa() {
   const { value } = await ElMessageBox.prompt(t('Enter your password to turn two-factor sign-in off'), { inputType: 'password' });
   try {
@@ -67,6 +74,13 @@ async function changePassword() {
         </el-form-item>
         <el-button type="primary" @click="save">{{ t('Save') }}</el-button>
       </el-form>
+    </div>
+    <div class="card" style="max-width: 520px; margin-top: 16px">
+      <h3 style="margin-top: 0">{{ t('Email notifications') }}</h3>
+      <p v-if="!session.me?.email" class="muted small">{{ t('Add your email above to receive notifications.') }}</p>
+      <el-checkbox :model-value="session.me?.notifications?.emailOnMention" :disabled="!session.me?.email" @update:model-value="setNotify('emailOnMention', !!$event)">{{ t('When someone @mentions me in a note') }}</el-checkbox>
+      <br />
+      <el-checkbox :model-value="session.me?.notifications?.emailOnAssign" :disabled="!session.me?.email" @update:model-value="setNotify('emailOnAssign', !!$event)">{{ t('When a conversation is assigned to me') }}</el-checkbox>
     </div>
     <div v-if="session.me?.twoFactor && session.me.twoFactor.policy !== 'off'" class="card" style="max-width: 520px; margin-top: 16px">
       <h3 style="margin-top: 0">{{ t('Two-factor sign-in') }}</h3>

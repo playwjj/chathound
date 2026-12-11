@@ -363,9 +363,50 @@ export class Widget {
     try {
       const r = await this.authed(() => this.api.req<MessagesResponse>('GET', this.isOpen ? '/messages' : '/messages?seen=0', undefined, true));
       this.ingest(r.messages || []);
+      this.renderRating(r.rating);
     } catch {
       /* next poll / stream will catch up */
     }
+  }
+
+  private rateEl: HTMLElement | null = null;
+
+  /** Five faces under a resolved chat when the store asks for ratings; a comment box after the click. */
+  private renderRating(r: MessagesResponse['rating']): void {
+    if (!r?.asked) {
+      this.rateEl?.remove();
+      this.rateEl = null;
+      return;
+    }
+    if (this.rateEl && this.rateEl.dataset.rating === String(r.rating ?? '')) return;
+    this.rateEl?.remove();
+    const box = h('div', { class: 'rate' });
+    box.dataset.rating = String(r.rating ?? '');
+    const send = async (rating: number, comment?: string) => {
+      try {
+        await this.authed(() => this.api.req('POST', '/rate', { rating, ...(comment ? { comment } : {}) }, true));
+      } catch {
+        return;
+      }
+      box.dataset.rating = String(rating);
+      faces.querySelectorAll('button').forEach((b, i) => b.classList.toggle('on', i + 1 === rating));
+      if (!box.querySelector('textarea')) {
+        const ta = h('textarea', { placeholder: this.t.rateComment, maxlength: '2000' }) as HTMLTextAreaElement;
+        const ok = h('button', { type: 'button', class: 'btn' }, this.t.save);
+        ok.onclick = () => void send(rating, ta.value.trim()).then(() => box.replaceChildren(h('div', null, this.t.rateThanks)));
+        box.append(ta, ok);
+      }
+    };
+    const faces = h('div', { class: 'faces', role: 'radiogroup', 'aria-label': this.t.rateAsk });
+    ['😞', '🙁', '😐', '🙂', '😄'].forEach((f, i) => {
+      const b = h('button', { type: 'button', 'aria-label': `${i + 1}/5` }, f);
+      if (r.rating === i + 1) b.classList.add('on');
+      b.onclick = () => void send(i + 1);
+      faces.append(b);
+    });
+    box.append(h('div', null, r.rating ? this.t.rateThanks : this.t.rateAsk), faces);
+    this.rateEl = box;
+    this.append(box);
   }
 
   private connect(): void {
@@ -380,6 +421,9 @@ export class Widget {
     }
     const es = new EventSource(`${this.api.base}/stream?token=${encodeURIComponent(token)}`);
     this.es = es;
+    // The chat was resolved or reopened: refresh (a rating may now be asked). The survey is created
+    // right after the status change, so give it a moment.
+    es.addEventListener('status', () => setTimeout(() => void this.load(), 1500));
     es.addEventListener('message', (ev) => {
       try {
         this.ingest([JSON.parse((ev as MessageEvent).data)]);

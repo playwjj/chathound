@@ -19,6 +19,9 @@ const en = {
   failed: "Couldn't send your message.",
   retry: 'Retry',
   attachment: 'Attachment',
+  rateAsk: 'How did we do?',
+  rateComment: 'Anything to add? (optional)',
+  rateThanks: 'Thanks for your feedback!',
 };
 
 export type Strings = typeof en;
@@ -44,6 +47,9 @@ const zh: Strings = {
   failed: '消息发送失败。',
   retry: '重试',
   attachment: '附件',
+  rateAsk: '这次服务您满意吗？',
+  rateComment: '还有什么想说的？（可选）',
+  rateThanks: '感谢您的反馈！',
 };
 
 export const isZh = (): boolean => /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');

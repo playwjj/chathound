@@ -219,7 +219,7 @@ export class AuthService {
     const { twoFactor } = await this.settings.get();
     const user = await this.db
       .selectFrom('users')
-      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password', 'totp_secret', 'availability'])
+      .select(['id', 'username', 'display_name', 'email', 'language', 'must_change_password', 'totp_secret', 'availability', 'notify_email_mention', 'notify_email_assign'])
       .where('id', '=', actor.id)
       .executeTakeFirstOrThrow();
     return {
@@ -231,12 +231,13 @@ export class AuthService {
       language: user.language,
       mustChangePassword: toBool(user.must_change_password),
       availability: user.availability,
+      notifications: { emailOnMention: user.notify_email_mention === 1, emailOnAssign: user.notify_email_assign === 1 },
       twoFactor: { policy: twoFactor, enabled: !!user.totp_secret, setupRequired: !user.totp_secret && twoFactor === 'required' },
       permissions: actor.permissions,
     };
   }
 
-  async updateProfile(actor: Actor, patch: { displayName?: string; email?: string | null; language?: string; availability?: string }) {
+  async updateProfile(actor: Actor, patch: { displayName?: string; email?: string | null; language?: string; availability?: string; emailOnMention?: boolean; emailOnAssign?: boolean }) {
     if (actor.kind !== 'user') throw new ApiError(HttpStatus.FORBIDDEN, 'forbidden', 'Only users have a profile');
     await this.db
       .updateTable('users')
@@ -245,6 +246,8 @@ export class AuthService {
         ...(patch.email !== undefined && { email: patch.email }),
         ...(patch.language !== undefined && { language: patch.language }),
         ...(patch.availability !== undefined && { availability: patch.availability }),
+        ...(patch.emailOnMention !== undefined && { notify_email_mention: patch.emailOnMention ? 1 : 0 }),
+        ...(patch.emailOnAssign !== undefined && { notify_email_assign: patch.emailOnAssign ? 1 : 0 }),
         updated_at: new Date(),
       })
       .where('id', '=', actor.id)

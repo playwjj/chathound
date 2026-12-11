@@ -21,6 +21,8 @@ export interface MessagesResponse {
   conversationId: string | null;
   status?: string;
   messages: ChatMessage[];
+  /** The store asks the visitor to rate the (resolved) chat. */
+  rating?: { asked: boolean; rating: number | null };
 }
 
 export class ApiError extends Error {

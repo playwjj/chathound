@@ -22,6 +22,37 @@ const open = ref(['conv', 'orders', 'contact']);
 const merging = ref(false);
 const mergeQ = ref('');
 const mergeHits = ref<any[]>([]);
+async function exportData() {
+  const r = await fetch(`/v1/customers/${customer.value.id}/export`, { credentials: 'same-origin' });
+  if (!r.ok) return ElMessage.error(t('Export failed'));
+  const url = URL.createObjectURL(await r.blob());
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `customer-${customer.value.email ?? customer.value.id}.json`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+async function erase() {
+  const expected = customer.value.email ?? 'DELETE';
+  let value = '';
+  try {
+    ({ value } = await ElMessageBox.prompt(
+      t('This permanently deletes the customer, all their conversations, messages, attachments, order snapshots, AI records and ratings in ChatHound. The store itself is not changed. Type {what} to confirm.', { what: expected }),
+      t('Erase customer data'),
+      { type: 'warning', confirmButtonText: t('Erase'), confirmButtonClass: 'el-button--danger', inputPlaceholder: expected },
+    ));
+  } catch {
+    return;
+  }
+  try {
+    const r = await api.post(`/customers/${customer.value.id}/erase`, { confirm: value });
+    ElMessage.success(t('Erased: {conversations} conversations, {messages} messages, {orders} orders', r));
+    router.push('/inbox');
+    emit('changed');
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
 async function searchMerge() {
   const r = await api.get('/customers', { storeId: props.conversation.storeId, q: mergeQ.value || undefined, pageSize: 10 });
   mergeHits.value = r.data.filter((x: any) => x.id !== customer.value.id);
@@ -171,7 +202,11 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
           <div class="kv"><span>{{ t('Phone') }}</span><span>{{ customer.phone || '—' }}</span></div>
           <div class="kv"><span>{{ t('Customer since') }}</span><span>{{ dateTime(customer.createdAt) }}</span></div>
           <el-input v-model="note" type="textarea" :rows="3" :placeholder="t('Notes about this customer')" :disabled="!can('customers.write')" @blur="saveNote" />
-          <el-button v-if="can('customers.write')" size="small" text style="margin-top: 6px" @click="merging = true; searchMerge()">{{ t('Merge this customer into…') }}</el-button>
+          <div v-if="can('customers.write')" class="row" style="margin-top: 6px; flex-wrap: wrap; gap: 2px">
+            <el-button size="small" text @click="merging = true; searchMerge()">{{ t('Merge this customer into…') }}</el-button>
+            <el-button size="small" text @click="exportData">{{ t('Export data') }}</el-button>
+            <el-button size="small" text type="danger" @click="erase">{{ t('Erase data') }}</el-button>
+          </div>
         </el-collapse-item>
       </el-collapse>
     </template>

@@ -235,8 +235,21 @@ export class PipelineService implements OnApplicationShutdown {
       .where('direction', '=', 'in')
       .orderBy('created_at', 'desc')
       .executeTakeFirst();
-    const classification =
+    let classification: Classification | null =
       conv.intent && conv.ai_tier ? { intent: conv.intent, confidence: Number(conv.intent_confidence ?? 0), tier: conv.ai_tier as 'A', language: conv.language, orderNumbers: [], runId: '' } : null;
+    // Never triaged (AI was off when the message came in): classify now, so the draft's run records intent and tier.
+    if (!classification && lastIn) {
+      classification = await this.ai.classify(conversationId, lastIn.id);
+      if (classification) {
+        await this.conversations.systemUpdate(conversationId, {
+          intent: classification.intent,
+          intent_confidence: classification.confidence,
+          ai_tier: classification.tier,
+          ...(classification.language && { language: classification.language }),
+          ...(classification.tier === 'C' && { needs_human: 1 }),
+        });
+      }
+    }
     const reply = await this.ai.generateReply(conversationId, { messageId: lastIn?.id ?? null, classification, instruction });
     if (!reply.text) {
       await this.runs.setDisposition(reply.runId, 'handoff');

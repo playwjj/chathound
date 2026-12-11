@@ -60,7 +60,7 @@ export class KnowledgeController {
   @Get('mode')
   @RequirePermissions('kb.read')
   async mode(@Query() q: StoreRef) {
-    return { mode: await this.kb.mode(q.storeId) };
+    return this.kb.mode(q.storeId);
   }
 
   @Get('articles/:id')

@@ -13,6 +13,7 @@ const rows = ref<any[]>([]);
 const total = ref(0);
 const page = ref(1);
 const mode = ref<'embedding' | 'keyword'>('keyword');
+const unindexed = ref(0);
 const editing = ref<any>(null);
 const form = reactive({ title: '', body: '', isActive: true });
 const testQ = ref('');
@@ -25,7 +26,9 @@ async function load() {
 }
 onMounted(async () => {
   await load();
-  mode.value = (await api.get('/kb/mode', { storeId: session.storeId })).mode;
+  const m = await api.get('/kb/mode', { storeId: session.storeId });
+  mode.value = m.mode;
+  unindexed.value = m.unindexed;
 });
 watch([source, q], () => {
   page.value = 1;
@@ -57,6 +60,10 @@ async function toggle(row: any) {
   await api.patch(`/kb/articles/${row.id}`, { isActive: !row.isActive });
   await load();
 }
+async function reindex() {
+  await api.post('/kb/reindex', { storeId: session.storeId });
+  ElMessage.success(t('Rebuilding the index in the background'));
+}
 async function test() {
   if (!testQ.value.trim()) return;
   testHits.value = (await api.get('/kb/search', { storeId: session.storeId, q: testQ.value })).hits;
@@ -71,6 +78,10 @@ async function test() {
     </div>
     <el-alert v-if="mode === 'keyword'" type="info" :closable="false" show-icon style="margin-bottom: 12px"
       :title="t('Keyword search mode: configure an embedding model in Settings → AI for better retrieval. Everything still works, answers may be found less often.')" />
+    <el-alert v-if="mode === 'embedding' && unindexed" type="warning" :closable="false" show-icon style="margin-bottom: 12px"
+      :title="t('{n} entries are not indexed for semantic search yet; they are found by keywords meanwhile.', { n: unindexed })">
+      <el-button v-if="can('kb.write')" size="small" @click="reindex">{{ t('Rebuild index') }}</el-button>
+    </el-alert>
     <div class="layout">
       <div class="card grow" style="padding: 0">
         <div class="row" style="padding: 12px">

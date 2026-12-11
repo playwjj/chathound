@@ -32,6 +32,8 @@ export interface NormalizedProduct {
 }
 
 export interface Connector {
+  /** Non-fatal problems found while talking to the store (shown on the connection). */
+  warnings?: string[];
   test(): Promise<{ shopName: string }>;
   ordersByEmail(email: string, limit?: number): Promise<NormalizedOrder[]>;
   orderByNumber(number: string): Promise<NormalizedOrder | null>;
@@ -93,38 +95,88 @@ async function withRetry(fetchFn: Fetch, url: string, init: RequestInit): Promis
 // ---------------------------------------------------------------- Shopify
 export const SHOPIFY_API_VERSION = '2026-10';
 
-const ORDER_FIELDS = `
-  id legacyResourceId name email createdAt updatedAt cancelledAt currencyCode
+/** Without read_customers (protected customer data) Shopify refuses email/customer/address fields: drop them. */
+const ORDER_FIELDS = (pii: boolean) => `
+  id legacyResourceId name createdAt updatedAt cancelledAt currencyCode
   displayFinancialStatus displayFulfillmentStatus
   totalPriceSet { shopMoney { amount } }
-  customer { id email displayName }
-  shippingAddress { name address1 address2 city province zip country phone }
+  ${pii ? 'email customer { id email displayName } shippingAddress { name address1 address2 city province zip country phone }' : ''}
   lineItems(first: 50) { nodes { title sku quantity originalUnitPriceSet { shopMoney { amount } } } }
   fulfillments(first: 10) { status displayStatus trackingInfo(first: 5) { company number url } }
 `;
 
+/** Shops whose app lacks customer data access, rechecked hourly (the merchant may add the scope). */
+const noCustomerData = new Map<string, number>();
+/** Client-credentials tokens (Dev Dashboard apps), refreshed before they expire. */
+const tokenCache = new Map<string, { token: string; expiresAt: number }>();
+
+export const MISSING_CUSTOMER_SCOPE =
+  'The Shopify app has no access to customer data (read_customers / protected customer data). Orders sync without email and customer, so they are only matched to customers by email search. Add the scope in the app settings and reinstall to fix.';
+
 export class ShopifyConnector implements Connector {
   private readonly domain: string;
+  warnings: string[] = [];
 
   constructor(
     baseUrl: string,
-    private readonly creds: { accessToken?: string; webhookSecret?: string },
+    private readonly creds: { accessToken?: string; clientId?: string; clientSecret?: string; webhookSecret?: string },
     private readonly fetchFn: Fetch,
   ) {
-    this.domain = baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '');
+    this.domain = baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, '').toLowerCase();
+  }
+
+  /** A static Admin API token, or one obtained (and renewed) with the app's client credentials. */
+  private async token(force = false): Promise<string> {
+    if (this.creds.accessToken) return this.creds.accessToken;
+    if (!this.creds.clientId || !this.creds.clientSecret) throw new CommerceError('No access token or client credentials configured');
+    const key = `${this.domain}|${this.creds.clientId}`;
+    const cached = tokenCache.get(key);
+    if (!force && cached && cached.expiresAt > Date.now() + 5 * 60_000) return cached.token;
+    const res = await withRetry(this.fetchFn, `https://${this.domain}/admin/oauth/access_token`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', accept: 'application/json' },
+      body: JSON.stringify({ client_id: this.creds.clientId, client_secret: this.creds.clientSecret, grant_type: 'client_credentials' }),
+    });
+    const body = (await res.json().catch(() => null)) as { access_token?: string; expires_in?: number } | null;
+    if (!res.ok || !body?.access_token) throw new CommerceError(`Shopify refused the client credentials (HTTP ${res.status})`, res.status === 400 ? 401 : res.status);
+    tokenCache.set(key, { token: body.access_token, expiresAt: Date.now() + (body.expires_in ?? 3600) * 1000 });
+    return body.access_token;
   }
 
   private async gql<T = any>(query: string, variables: Record<string, unknown> = {}): Promise<T> {
-    const res = await withRetry(this.fetchFn, `https://${this.domain}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-shopify-access-token': this.creds.accessToken ?? '' },
-      body: JSON.stringify({ query, variables }),
-    });
+    let res: Response;
+    for (let refreshed = false; ; refreshed = true) {
+      res = await withRetry(this.fetchFn, `https://${this.domain}/admin/api/${SHOPIFY_API_VERSION}/graphql.json`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-shopify-access-token': await this.token(refreshed) },
+        body: JSON.stringify({ query, variables }),
+      });
+      // An expired client-credentials token: get a new one once.
+      if (res.status === 401 && !refreshed && !this.creds.accessToken) continue;
+      break;
+    }
     const data = (await res.json().catch(() => null)) as any;
-    if (res.status === 401 || res.status === 403) throw new CommerceError('Shopify refused the access token (check the custom app token and its scopes: read_orders, read_customers, read_products)', res.status);
+    if (res.status === 401 || res.status === 403) throw new CommerceError('Shopify refused the access token (check the app credentials and its scopes: read_orders, read_customers, read_products)', res.status);
     if (!res.ok) throw new CommerceError(`Shopify API error (HTTP ${res.status})`, res.status);
     if (data?.errors?.length) throw new CommerceError(`Shopify: ${data.errors.map((e: any) => e.message).join('; ')}`);
     return data.data as T;
+  }
+
+  /** Run an order query with customer fields, or without them when the app lacks customer data access. */
+  private async orderQuery<T>(run: (pii: boolean) => Promise<T>): Promise<T> {
+    const known = noCustomerData.get(this.domain);
+    const pii = !(known && known > Date.now());
+    if (!pii && !this.warnings.includes(MISSING_CUSTOMER_SCOPE)) this.warnings.push(MISSING_CUSTOMER_SCOPE);
+    try {
+      const out = await run(pii);
+      if (pii) noCustomerData.delete(this.domain);
+      return out;
+    } catch (e) {
+      if (!pii || !/access|denied|protected|customer/i.test((e as Error).message)) throw e;
+      noCustomerData.set(this.domain, Date.now() + 3600_000);
+      if (!this.warnings.includes(MISSING_CUSTOMER_SCOPE)) this.warnings.push(MISSING_CUSTOMER_SCOPE);
+      return run(false);
+    }
   }
 
   toOrder = (o: any): NormalizedOrder => {
@@ -171,12 +223,16 @@ export class ShopifyConnector implements Connector {
   }
 
   private async searchOrders(q: string, first: number) {
-    const d = await this.gql(`query($q: String!, $n: Int!) { orders(first: $n, query: $q, sortKey: CREATED_AT, reverse: true) { nodes { ${ORDER_FIELDS} } } }`, { q, n: first });
+    const d = await this.orderQuery((pii) =>
+      this.gql(`query($q: String!, $n: Int!) { orders(first: $n, query: $q, sortKey: CREATED_AT, reverse: true) { nodes { ${ORDER_FIELDS(pii)} } } }`, { q, n: first }),
+    );
     return (d.orders.nodes as any[]).map(this.toOrder);
   }
 
-  ordersByEmail(email: string, limit = 20) {
-    return this.searchOrders(`email:"${email.replace(/"/g, '')}"`, limit);
+  async ordersByEmail(email: string, limit = 20) {
+    const orders = await this.searchOrders(`email:"${email.replace(/"/g, '')}"`, limit);
+    // Without customer data the email field is empty, but Shopify matched it to this email.
+    return orders.map((o) => (o.email ? o : { ...o, email }));
   }
 
   async orderByNumber(number: string) {
@@ -187,9 +243,11 @@ export class ShopifyConnector implements Connector {
   }
 
   async ordersUpdatedSince(since: Date, cursor: string | null) {
-    const d = await this.gql(
-      `query($q: String!, $after: String) { orders(first: 50, after: $after, sortKey: UPDATED_AT, query: $q) { pageInfo { hasNextPage endCursor } nodes { ${ORDER_FIELDS} } } }`,
-      { q: `updated_at:>='${since.toISOString()}'`, after: cursor },
+    const d = await this.orderQuery((pii) =>
+      this.gql(
+        `query($q: String!, $after: String) { orders(first: 50, after: $after, sortKey: UPDATED_AT, query: $q) { pageInfo { hasNextPage endCursor } nodes { ${ORDER_FIELDS(pii)} } } }`,
+        { q: `updated_at:>='${since.toISOString()}'`, after: cursor },
+      ),
     );
     return { orders: (d.orders.nodes as any[]).map(this.toOrder), next: d.orders.pageInfo.hasNextPage ? d.orders.pageInfo.endCursor : null };
   }

@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import { AuditService } from '../audit/audit.service.js';
+import { JobsService } from '../jobs/jobs.js';
 import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
 import { parseJson } from '../common/json.js';
@@ -73,6 +74,7 @@ export class AiSettingsService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly box: SecretBox,
     private readonly audit: AuditService,
+    private readonly jobs: JobsService,
   ) {}
 
   private async stored(storeId: string): Promise<StoredSettings> {
@@ -179,6 +181,11 @@ export class AiSettingsService {
     };
     if (next.enabled && !next.main) throw invalid('Configure the main model before enabling AI');
     await this.db.updateTable('stores').set({ ai_settings: JSON.stringify(next), updated_at: new Date() }).where('id', '=', storeId).execute();
+    // New or different embedding model: vectors made with another model (or none) are useless, rebuild them.
+    const embedKey = (e: StoredEndpoint | null) => (e ? `${e.baseUrl}|${e.model}` : '');
+    if (next.embedding && embedKey(next.embedding) !== embedKey(cur.embedding)) {
+      await this.jobs.enqueue('kb.reindex_store', { storeId }, { dedupeKey: `kb.reindex:${storeId}` });
+    }
     const logged = { ...dto, main: dto.main ? { ...dto.main, apiKey: dto.main.apiKey ? '(changed)' : undefined } : dto.main, fast: dto.fast ? { ...dto.fast, apiKey: dto.fast.apiKey ? '(changed)' : undefined } : dto.fast, embedding: dto.embedding ? { ...dto.embedding, apiKey: dto.embedding.apiKey ? '(changed)' : undefined } : dto.embedding };
     await this.audit.record(actor, { action: 'ai.settings_updated', entityType: 'store', entityId: storeId, changes: logged });
     return this.view(storeId);

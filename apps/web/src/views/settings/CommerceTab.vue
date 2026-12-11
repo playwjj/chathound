@@ -9,7 +9,7 @@ import { dateTime } from '../../format';
 const conns = ref<any[]>([]);
 const adding = ref(false);
 const busy = ref(false);
-const form = reactive({ platform: 'shopify', baseUrl: '', accessToken: '', webhookSecret: '', consumerKey: '', consumerSecret: '' });
+const form = reactive({ platform: 'shopify', baseUrl: '', accessToken: '', clientId: '', clientSecret: '', webhookSecret: '', consumerKey: '', consumerSecret: '' });
 
 async function load() {
   conns.value = await api.get('/commerce-connections', { storeId: session.storeId });
@@ -18,7 +18,7 @@ onMounted(load);
 
 async function add() {
   busy.value = true;
-  const credentials = form.platform === 'shopify' ? { accessToken: form.accessToken, webhookSecret: form.webhookSecret } : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
+  const credentials = form.platform === 'shopify' ? Object.fromEntries(Object.entries({ accessToken: form.accessToken, clientId: form.clientId, clientSecret: form.clientSecret, webhookSecret: form.webhookSecret }).filter(([, v]) => v)) : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
   try {
     await api.post(`/stores/${session.storeId}/commerce-connections`, { platform: form.platform, baseUrl: form.baseUrl, credentials });
     adding.value = false;
@@ -70,7 +70,7 @@ async function remove(c: any) {
       </div>
       <div class="small muted" style="margin-top: 6px">{{ c.baseUrl }} · {{ t('Last sync') }}: {{ c.lastSyncAt ? dateTime(c.lastSyncAt) : '—' }}</div>
       <div class="small muted">Webhook: <code>{{ c.webhookUrl }}</code></div>
-      <el-alert v-if="c.lastError" :title="c.lastError" type="error" :closable="false" style="margin-top: 8px" />
+      <el-alert v-if="c.lastError" :title="c.lastError.replace(/^Warning: /, '')" :type="c.lastError.startsWith('Warning: ') ? 'warning' : 'error'" :closable="false" style="margin-top: 8px" />
     </div>
     <el-empty v-if="!conns.length" :description="t('No store connected yet.')" />
     <el-dialog v-model="adding" :title="t('Connect a store')" width="560px">
@@ -81,6 +81,11 @@ async function remove(c: any) {
         <template v-if="form.platform === 'shopify'">
           <el-form-item :label="t('Store address')"><el-input v-model="form.baseUrl" placeholder="your-store.myshopify.com" /></el-form-item>
           <el-form-item :label="t('Admin API access token (custom app)')"><el-input v-model="form.accessToken" type="password" show-password placeholder="shpat_…" /></el-form-item>
+          <p class="muted small">{{ t('Use either the Admin API access token or the app client ID and secret.') }}</p>
+          <div class="row">
+            <el-form-item :label="t('Client ID (renews tokens automatically)')" class="grow"><el-input v-model="form.clientId" /></el-form-item>
+            <el-form-item :label="t('Client secret')" class="grow"><el-input v-model="form.clientSecret" type="password" show-password /></el-form-item>
+          </div>
           <el-form-item :label="t('API secret key (verifies webhooks)')"><el-input v-model="form.webhookSecret" type="password" show-password /></el-form-item>
           <p class="muted small">{{ t('In Shopify admin: Settings → Apps → Develop apps → create an app with read_orders, read_customers and read_products scopes.') }}</p>
         </template>

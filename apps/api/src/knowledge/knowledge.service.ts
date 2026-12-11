@@ -267,8 +267,18 @@ export class KnowledgeService {
   }
 
   /** Retrieval mode for the console ("semantic" vs "keyword, reduced quality"). */
-  async mode(storeId: string): Promise<'embedding' | 'keyword'> {
-    return (await this.ai.config(storeId)).embedding ? 'embedding' : 'keyword';
+  async mode(storeId: string): Promise<{ mode: 'embedding' | 'keyword'; unindexed: number }> {
+    const cfg = await this.ai.config(storeId);
+    if (!cfg.embedding) return { mode: 'keyword', unindexed: 0 };
+    const row = await this.db
+      .selectFrom('kb_chunks')
+      .innerJoin('kb_articles', 'kb_articles.id', 'kb_chunks.article_id')
+      .select((eb) => eb.fn.count<number>('kb_chunks.article_id').distinct().as('n'))
+      .where('kb_chunks.store_id', '=', storeId)
+      .where('kb_articles.is_active', '=', 1)
+      .where((eb) => eb.or([eb('kb_chunks.embedding', 'is', null), eb('kb_chunks.embedding_model', '!=', cfg.embedding!.model)]))
+      .executeTakeFirstOrThrow();
+    return { mode: 'embedding', unindexed: Number(row.n) };
   }
 
   /**
@@ -296,37 +306,41 @@ export class KnowledgeService {
       content: c.content,
       score: Math.round(score * 1000) / 1000,
     });
-    if (cfg.embedding && chunks.some((c) => c.embedding && c.embedding_model === cfg.embedding!.model)) {
+    const keyword = (pool: typeof chunks) => {
+      // IDF-weighted overlap, normalised to 0..1 by the best hit.
+      const qt = [...new Set(tokens(query))];
+      if (!qt.length || !pool.length) return [] as Array<{ c: (typeof chunks)[number]; s: number }>;
+      const docs = pool.map((c) => ({ c, t: new Set(tokens(c.content)) }));
+      const df = new Map(qt.map((t) => [t, docs.filter((d) => d.t.has(t)).length]));
+      const scored = docs
+        .map(({ c, t }) => {
+          let sc = 0;
+          for (const term of qt) if (t.has(term)) sc += Math.log(1 + docs.length / (df.get(term) || 1));
+          return { c, s: sc / Math.max(1, Math.sqrt(t.size)) };
+        })
+        .filter((x) => x.s > 0);
+      const best = Math.max(0, ...scored.map((x) => x.s));
+      return scored.map((x) => ({ c: x.c, s: best ? x.s / best : 0 }));
+    };
+    const model = cfg.embedding?.model;
+    const embedded = model ? chunks.filter((c) => c.embedding && c.embedding_model === model) : [];
+    if (cfg.embedding && embedded.length) {
       try {
         const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)]);
         const qv = vectors[0]!;
-        const scored = chunks
-          .filter((c) => c.embedding && c.embedding_model === cfg.embedding!.model)
-          .map((c) => ({ c, s: cosine(qv, JSON.parse(c.embedding!) as number[]) }))
-          .filter((x) => x.s > 0.2)
-          .sort((a, b) => b.s - a.s)
-          .slice(0, limit);
-        return { hits: scored.map((x) => toHit(x.c, x.s)), mode: 'embedding', tokens: t, model: cfg.embedding.model };
+        const semantic = embedded.map((c) => ({ c, s: cosine(qv, JSON.parse(c.embedding!) as number[]) })).filter((x) => x.s > 0.2);
+        // Chunks not embedded yet (synced before the model was set, or still indexing) are not dropped:
+        // they compete with keyword scores, damped so a semantic match wins a tie.
+        const missing = chunks.filter((c) => !(c.embedding && c.embedding_model === model));
+        const fallback = keyword(missing).map((x) => ({ c: x.c, s: x.s * 0.6 }));
+        const merged = [...semantic, ...fallback].sort((a, b) => b.s - a.s).slice(0, limit);
+        return { hits: merged.map((x) => toHit(x.c, x.s)), mode: 'embedding', tokens: t, model: model ?? null };
       } catch (e) {
         this.logger.warn(`Embedding search failed, using keywords: ${e instanceof Error ? e.message : e}`);
       }
     }
-    // Keyword scoring: IDF-weighted overlap.
-    const qt = [...new Set(tokens(query))];
-    if (!qt.length) return { hits: [], mode: 'keyword', tokens: 0, model: null };
-    const docs = chunks.map((c) => ({ c, t: new Set(tokens(c.content)) }));
-    const df = new Map(qt.map((t) => [t, docs.filter((d) => d.t.has(t)).length]));
-    const n = docs.length;
-    const scored = docs
-      .map(({ c, t }) => {
-        let s = 0;
-        for (const term of qt) if (t.has(term)) s += Math.log(1 + n / (df.get(term) || 1));
-        return { c, s: s / Math.max(1, Math.sqrt(t.size)) };
-      })
-      .filter((x) => x.s > 0)
-      .sort((a, b) => b.s - a.s)
-      .slice(0, limit);
-    return { hits: scored.map((x) => toHit(x.c, x.s)), mode: 'keyword', tokens: 0, model: null };
+    const hits = keyword(chunks).sort((a, b) => b.s - a.s).slice(0, limit);
+    return { hits: hits.map((x) => toHit(x.c, x.s)), mode: 'keyword', tokens: 0, model: null };
   }
 
   /** Product catalog from a store connection → knowledge entries (source = product). */

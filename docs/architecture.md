@@ -29,7 +29,7 @@
 | `email/` | 入站解析（mailparser）、线程归并（In-Reply-To/References → `[#编号]`，且必须同顾客）、防自动回复环路、引用剥离、HTML 清洗；SMTP 出站（nodemailer）、widget 未读回复转邮件 |
 | `commerce/` | Shopify（Admin GraphQL）/ WooCommerce（REST）连接器、订单快照、webhook 验签、商品同步进知识库 |
 | `ai/` | OpenAI 兼容 provider、`guardrails.ts`（意图表与三档，写死在代码）、分类与回复生成、工具调用、AiRun 审计与用量 |
-| `knowledge/` | 知识库条目、分块、向量检索（BYOK embeddings，应用层余弦）、无向量时关键词检索（CJK 双字切分） |
+| `knowledge/` | 知识库条目、分块、向量检索（BYOK embeddings，应用层余弦）、无向量时关键词检索（CJK 双字切分）；配置/更换向量模型时自动重建索引，尚未建索引的条目以关键词分数参与检索 |
 | `automation/` | 规则引擎与入站流水线（`pipeline.service.ts`），草稿发送/丢弃、定时任务（解除延后、增量同步） |
 | `widget/` | widget 公共接口：访客 token（哈希存储）、来源白名单、限流配额、SSE |
 | `jobs/` | 数据库表驱动的 job：重试退避、日志、dedupe、`SKIP LOCKED` 多 worker |
@@ -49,7 +49,7 @@
 
 - **邮件**：在渠道页拿到 `POST /v1/inbound/email/<key>` 与入站密钥（只显示一次）。任何能把原始邮件 POST 出去的转发器都可用（Cloudflare Email Worker、Mailgun/SendGrid 路由、procmail 脚本）。请求体为原始报文，`Content-Type: message/rfc822`，或 JSON `{ "raw": "..." }`；`Authorization: Bearer <入站密钥>`。同一 Message-ID 重复投递是幂等的。
 - **IMAP（辅助）**：邮件渠道里可另外开启 IMAP 收信（主机、端口、账号、文件夹，密码加密存储）。每 2 分钟检查一次；首次只拉最近 3 天；邮件留在邮箱里不删除不标记；与转发同时开启时按 Message-ID 去重。进度按 UIDVALIDITY + 最大 UID 记录。
-- **Shopify**：自定义应用 Admin API token（read_orders / read_customers / read_products），API 密钥用于 webhook 验签；连接后点「注册 Webhook」。
+- **Shopify**：Admin API token，或应用的 Client ID + Client secret（client credentials 自动换取并续期 token，适合 Dev Dashboard 应用）；权限 read_orders / read_customers / read_products，API 密钥用于 webhook 验签；连接后点「注册 Webhook」。缺 read_customers（受保护客户数据）时订单照常同步但不含邮箱/顾客，连接上显示警告；此时按顾客邮箱搜索到的订单仍会关联到该顾客，后续同步不会解除已有关联。
 - **WooCommerce**：REST API 只读密钥；webhook 密钥由 ChatHound 生成。
 - **Widget**：渠道页的 `<script>` 片段贴到主题 `</body>` 前；可设允许的来源。
 - **模型**：任意 OpenAI 兼容 base URL（如 `https://api.openai.com/v1`、`http://ollama:11434/v1`）。

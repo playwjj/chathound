@@ -1,4 +1,5 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { sql } from 'kysely';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
 import type { CommerceConnectionsTable } from '../db/schema.js';
@@ -80,7 +81,9 @@ export class CommerceService {
   private checkCreds(platform: string, baseUrl: string, creds: Record<string, string>) {
     if (platform === 'shopify') {
       if (!/^[a-z0-9][a-z0-9-]*\.myshopify\.com$/i.test(baseUrl.replace(/^https?:\/\//, '').replace(/\/.*$/, ''))) throw invalid('Shopify store address is your-store.myshopify.com');
-      if (!creds.accessToken) throw invalid('Shopify needs the custom app Admin API access token (accessToken)');
+      if (!creds.accessToken && !(creds.clientId && creds.clientSecret)) {
+        throw invalid('Shopify needs an Admin API access token (accessToken), or the app client ID and secret (clientId, clientSecret) to renew tokens automatically');
+      }
     } else if (platform === 'woocommerce') {
       if (!/^https?:\/\//.test(baseUrl)) throw invalid('WooCommerce site URL starts with https://');
       if (!creds.consumerKey || !creds.consumerSecret) throw invalid('WooCommerce needs consumerKey and consumerSecret (Read access)');
@@ -229,7 +232,13 @@ export class CommerceService {
     await this.db
       .insertInto('order_snapshots')
       .values({ id, ...values })
-      .onDuplicateKeyUpdate({ ...values, customer_id: customerId })
+      // A payload without customer data (missing scope) must not erase a link made earlier by email search.
+      .onDuplicateKeyUpdate({
+        ...values,
+        email: sql<string | null>`COALESCE(VALUES(email), email)`,
+        customer_id: sql<string | null>`COALESCE(VALUES(customer_id), customer_id)`,
+        shipping_address: sql<string | null>`COALESCE(VALUES(shipping_address), shipping_address)`,
+      })
       .execute();
     const row = await this.db.selectFrom('order_snapshots').select('id').where('connection_id', '=', c.id).where('external_id', '=', o.externalId).executeTakeFirstOrThrow();
     return row.id;
@@ -251,7 +260,8 @@ export class CommerceService {
         count += page.orders.length;
         cursor = page.next;
       } while (cursor && count < 20_000);
-      await this.db.updateTable('commerce_connections').set({ last_sync_at: startedAt, last_error: null, updated_at: new Date() }).where('id', '=', c.id).execute();
+      const warning = conn.warnings?.length ? `Warning: ${conn.warnings.join(' ')}` : null;
+      await this.db.updateTable('commerce_connections').set({ last_sync_at: startedAt, last_error: warning, updated_at: new Date() }).where('id', '=', c.id).execute();
     } catch (e) {
       const message = e instanceof Error ? e.message : String(e);
       await this.db.updateTable('commerce_connections').set({ last_error: message.slice(0, 2000), updated_at: new Date() }).where('id', '=', c.id).execute();

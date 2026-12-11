@@ -12,7 +12,10 @@ export interface HelpdeskEvent {
     | 'conversation.updated'
     | 'message.created'
     | 'message.updated'
-    | 'ai.draft_ready';
+    | 'ai.draft_ready'
+    | 'conversation.status_changed'
+    | 'ai.handoff'
+    | 'note.mentioned';
   storeId: string;
   conversationId: string;
   messageId?: string;

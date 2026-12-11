@@ -241,10 +241,12 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
             </div>
             <el-input v-if="editingDraft === m.id" v-model="draftText" type="textarea" :autosize="{ minRows: 3, maxRows: 14 }" />
             <pre v-else class="wrap">{{ m.text }}</pre>
+            <div v-if="translations[m.id]" class="translation"><pre class="wrap">{{ translations[m.id] }}</pre></div>
             <div v-if="m.status === 'pending' && can('inbox.reply')" class="row actions">
               <el-button type="primary" size="small" :icon="Promotion" @click="sendDraft(m)">{{ editingDraft === m.id ? t('Send edited') : t('Send') }}</el-button>
               <el-button v-if="editingDraft !== m.id" size="small" @click="editDraft(m)">{{ t('Edit') }}</el-button>
               <el-button size="small" text @click="discardDraft(m)">{{ t('Discard') }}</el-button>
+              <el-button size="small" text @click="translate(m)">{{ t('Translate') }}</el-button>
               <span v-if="conv.aiTier === 'C'" class="muted small">{{ t('Refunds, discounts and promises always need a human to send.') }}</span>
             </div>
           </div>

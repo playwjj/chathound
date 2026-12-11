@@ -75,6 +75,8 @@ export interface ListQuery {
   customerId?: string;
   tag?: string;
   needsHuman?: boolean;
+  /** Conversations with a note mentioning this user ('me' or a user id). */
+  mentioned?: string;
   q?: string;
 }
 
@@ -108,6 +110,14 @@ export class ConversationsService {
     if (q.assignee === 'me') query = query.where('conversations.assignee_id', '=', actor.userId ?? '-');
     else if (q.assignee === 'unassigned') query = query.where('conversations.assignee_id', 'is', null);
     else if (q.assignee) query = query.where('conversations.assignee_id', '=', q.assignee);
+    if (q.mentioned) {
+      const uid = q.mentioned === 'me' ? (actor.userId ?? '-') : q.mentioned;
+      query = query.where(
+        'conversations.id',
+        'in',
+        this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${uid.replace(/[^A-Z0-9]/gi, '')}"%`),
+      );
+    }
     if (q.tag) {
       query = query.where('conversations.id', 'in', this.db.selectFrom('conversation_tags').select('conversation_id').where('tag', '=', q.tag));
     }
@@ -221,7 +231,13 @@ export class ConversationsService {
       .where('needs_human', '=', 1)
       .where('status', 'in', ['open', 'pending'])
       .executeTakeFirstOrThrow();
+    const mentions = await base
+      .select((eb) => eb.fn.countAll<number>().as('n'))
+      .where('status', 'in', ['open', 'pending'])
+      .where('id', 'in', this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${(actor.userId ?? '-').replace(/[^A-Z0-9]/gi, '')}"%`))
+      .executeTakeFirstOrThrow();
     return {
+      mentions: Number(mentions.n),
       byStatus: Object.fromEntries(STATUSES.map((s) => [s, Number(rows.find((r) => r.status === s)?.n ?? 0)])),
       mine: Number(mine.n),
       unassigned: Number(unassigned.n),
@@ -487,6 +503,7 @@ export class ConversationsService {
       text: dto.text.trim(),
       mentions,
     });
+    if (mentions.length) this.events.emit({ type: 'note.mentioned', storeId: conv.store_id, conversationId: conv.id, messageId: msg.id, data: { mentions, by: actor.name } });
     return this.message(msg.id);
   }
 
@@ -571,7 +588,10 @@ export class ConversationsService {
         : null;
       await this.event(id, name ? `${actor.name} assigned to ${name}` : `${actor.name} unassigned`);
     }
-    if (dto.status && dto.status !== conv.status) await this.event(id, `${actor.name} set status to ${dto.status}`);
+    if (dto.status && dto.status !== conv.status) {
+      await this.event(id, `${actor.name} set status to ${dto.status}`);
+      this.events.emit({ type: 'conversation.status_changed', storeId: conv.store_id, conversationId: id, data: { from: conv.status, to: dto.status } });
+    }
     this.events.emit({ type: 'conversation.updated', storeId: conv.store_id, conversationId: id });
     return this.get(id);
   }

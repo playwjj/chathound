@@ -97,10 +97,11 @@ export class WidgetService {
       .executeTakeFirst();
   }
 
-  async messages(v: Visitor) {
+  /** seen=false: background poll with the panel closed; does not count as the visitor having read replies. */
+  async messages(v: Visitor, seen = true) {
     const conv = await this.currentConversation(v);
     if (!conv) return { conversationId: null, messages: [] };
-    await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conv.id).execute();
+    if (seen) await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conv.id).execute();
     const msgs = await this.conversations.messages(conv.id, { publicOnly: true });
     return { conversationId: conv.id, status: conv.status, messages: msgs.map((m) => this.publicMessage(m)) };
   }
@@ -146,8 +147,8 @@ export class WidgetService {
     return { ok: true };
   }
 
-  async touch(conversationId: string) {
-    await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('id', '=', conversationId).execute();
+  async markSeen(v: Visitor) {
+    await this.db.updateTable('conversations').set({ customer_last_seen_at: new Date() }).where('customer_id', '=', v.customerId).where('channel_id', '=', v.channel.id).where('status', '!=', 'resolved').execute();
   }
 
   async visitorConversationIds(v: Visitor): Promise<string[]> {

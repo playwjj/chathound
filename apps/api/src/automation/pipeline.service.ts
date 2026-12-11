@@ -12,6 +12,7 @@ import { CommerceService } from '../commerce/commerce.service.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { renderTemplate } from '../conversations/macros.service.js';
 import { JobsService } from '../jobs/jobs.js';
+import { EventBus } from '../events/event-bus.js';
 import { isOpen, DEFAULT_AUTO_REPLY, type AutoReplySettings, type BusinessHours } from '../stores/business-hours.js';
 import { AutomationService, type RuleFacts } from './automation.service.js';
 
@@ -50,6 +51,7 @@ export class PipelineService implements OnApplicationShutdown {
     private readonly automation: AutomationService,
     private readonly commerce: CommerceService,
     private readonly jobs: JobsService,
+    private readonly bus: EventBus,
   ) {
     jobs.register({ type: 'conversation.inbound', maxAttempts: 2, run: (ctx) => this.process(ctx.job.payload.conversationId, ctx.job.payload.messageId, ctx.job.payload.created === true) });
     jobs.register({ type: 'ai.draft', maxAttempts: 1, run: (ctx) => this.draftOnDemand(ctx.job.payload.conversationId, ctx.job.payload.instruction) });
@@ -206,6 +208,7 @@ export class PipelineService implements OnApplicationShutdown {
       await this.conversations.event(conversationId, `AI handed over: ${reply.handoffReason ?? blocker}`);
       if (channel.kind === 'widget') await this.conversations.reply(actor, conversationId, { text: handoffText(cls.language), status: 'open' }, { senderType: 'system' });
       await this.runs.setDisposition(reply.runId, 'handoff');
+      this.bus.emit({ type: 'ai.handoff', storeId: conv.store_id, conversationId, data: { intent: cls.intent, reason: reply.handoffReason ?? blocker } });
       if (reply.text && cfg.drafts) await this.conversations.draft(conversationId, reply.text, reply.runId);
       return { intent: cls.intent, tier: cls.tier, disposition: 'handoff', reason: blocker };
     }

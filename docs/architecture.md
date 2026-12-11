@@ -53,6 +53,17 @@
 - **Widget**：渠道页的 `<script>` 片段贴到主题 `</body>` 前；可设允许的来源。
 - **模型**：任意 OpenAI 兼容 base URL（如 `https://api.openai.com/v1`、`http://ollama:11434/v1`）。
 
+## 出站 Webhook
+
+设置 → Webhook 配置地址与订阅事件：`conversation.created`、`conversation.status_changed`、`message.created`（仅顾客可见消息，不含内部备注）、`ai.auto_replied`、`ai.handoff`。每次投递为 JSON POST：
+
+```
+X-ChatHound-Timestamp: 1765440000
+X-ChatHound-Signature: sha256=<hex HMAC-SHA256(签名密钥, "<timestamp>.<body>")>
+```
+
+网络错误、408/429、5xx 按退避重试（最多 6 次）；其他 4xx 不重试。签名密钥只在创建时显示一次。
+
 ## 测试
 
 `pnpm test` 跑 API 端到端测试（真实 MariaDB，外部服务用进程内 fake：Shopify GraphQL、OpenAI 兼容模型、SMTP outbox）。数据库用 `TEST_DB_*` 配置，库名必须含 `test`，每个测试文件开始时清空。

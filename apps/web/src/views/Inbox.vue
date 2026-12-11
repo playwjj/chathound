@@ -30,12 +30,12 @@ const router = useRouter();
 const selectedId = computed(() => (route.params.id as string) || '');
 
 /** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
-const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, tag: '', q: '' });
+const filter = reactive({ assignee: 'all' as 'me' | 'unassigned' | 'all', status: 'open', needsHuman: false, mentioned: false, tag: '', q: '' });
 const list = ref<ConvItem[]>([]);
 const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
-const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number } | null>(null);
+const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number; mentions: number } | null>(null);
 
 async function load(reset = true) {
   if (reset) page.value = 1;
@@ -46,6 +46,8 @@ async function load(reset = true) {
       status: filter.status === 'all' ? undefined : filter.status,
       assignee: filter.assignee === 'all' ? undefined : filter.assignee,
       needsHuman: filter.needsHuman || undefined,
+      mentioned: filter.mentioned ? 'me' : undefined,
+      ...(filter.mentioned && { status: undefined }),
       tag: filter.tag || undefined,
       q: filter.q || undefined,
       page: page.value,
@@ -73,14 +75,15 @@ watch(() => filter.q, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => load(), 300);
 });
-watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.tag], () => load());
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag], () => load());
 
-function folder(kind: 'mine' | 'unassigned' | 'all' | 'human') {
+function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.needsHuman = kind === 'human';
+  filter.mentioned = kind === 'mentions';
   filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
   filter.status = 'open';
 }
-const activeFolder = computed(() => (filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
+const activeFolder = computed(() => (filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
 
 // Live updates (SSE). Events are hints: refetch the list, the open conversation listens too.
 const paneKey = ref(0);
@@ -91,15 +94,20 @@ function connect() {
   es?.close();
   es = new EventSource(`/v1/events/stream?storeId=${encodeURIComponent(session.storeId)}`);
   const onEvent = (ev: MessageEvent) => {
-    const data = JSON.parse(ev.data) as { conversationId: string; type: string };
+    const data = JSON.parse(ev.data) as { conversationId: string; type: string; data?: { mentions?: string[]; by?: string } };
+    if (data.type === 'note.mentioned') {
+      if (data.data?.mentions?.includes(session.me?.id ?? '') && 'Notification' in window && Notification.permission === 'granted') {
+        new Notification('ChatHound', { body: t('{name} mentioned you in a note', { name: data.data.by ?? '' }) });
+      }
+    }
     clearTimeout(reloadTimer);
     reloadTimer = setTimeout(() => load(), 400);
     if (data.conversationId === selectedId.value) liveTick.value++;
-    if (data.type === 'message.created' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+    else if (data.type === 'message.created' && document.hidden && 'Notification' in window && Notification.permission === 'granted') {
       new Notification('ChatHound', { body: t('New activity in a conversation') });
     }
   };
-  for (const type of ['conversation.created', 'conversation.updated', 'message.created', 'message.updated', 'ai.draft_ready']) es.addEventListener(type, onEvent);
+  for (const type of ['conversation.created', 'conversation.updated', 'message.created', 'message.updated', 'ai.draft_ready', 'note.mentioned']) es.addEventListener(type, onEvent);
 }
 
 onMounted(() => {
@@ -130,6 +138,9 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       </button>
       <button :class="{ on: activeFolder === 'human' }" @click="folder('human')">
         {{ t('Needs human') }} <span class="count warn">{{ counts?.needsHuman || '' }}</span>
+      </button>
+      <button :class="{ on: activeFolder === 'mentions' }" @click="folder('mentions')">
+        {{ t('Mentions') }} <span class="count warn">{{ counts?.mentions || '' }}</span>
       </button>
       <div class="folders-title" style="margin-top: 16px">{{ t('Status') }}</div>
       <button v-for="s in ['open', 'pending', 'snoozed', 'resolved', 'all']" :key="s" :class="{ on: filter.status === s }" @click="filter.status = s">

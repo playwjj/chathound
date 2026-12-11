@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsEmail, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
 import type { Request, Response } from 'express';
 import { clientIp } from '../auth/actor.js';
 import { Public } from '../auth/decorators.js';
@@ -19,6 +19,9 @@ class SendDto {
 class IdentifyDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
+}
+class MessagesQuery {
+  @ApiPropertyOptional({ description: '0 = background poll, do not mark replies as read' }) @IsOptional() @IsIn(['0', '1']) seen?: string;
 }
 class StreamQuery {
   @ApiProperty() @IsString() token: string;
@@ -47,13 +50,20 @@ export class WidgetController {
   }
 
   @Get('messages')
-  async messages(@Param('key') key: string, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
-    return this.widget.messages(await this.widget.visitor(key, origin, token));
+  async messages(@Param('key') key: string, @Query() q: MessagesQuery, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
+    return this.widget.messages(await this.widget.visitor(key, origin, token), q.seen !== '0');
   }
 
   @Post('messages')
   async send(@Param('key') key: string, @Body() dto: SendDto, @Req() req: Request, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
     return this.widget.send(await this.widget.visitor(key, origin, token), clientIp(req), dto);
+  }
+
+  /** The visitor has the chat open and has seen the latest replies. */
+  @Post('seen')
+  @HttpCode(204)
+  async seen(@Param('key') key: string, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
+    await this.widget.markSeen(await this.widget.visitor(key, origin, token));
   }
 
   @Post('identify')
@@ -83,7 +93,6 @@ export class WidgetController {
         .message(e.messageId)
         .then(async (m) => {
           res.write(`event: message\ndata: ${JSON.stringify(this.widget.publicMessage(m))}\n\n`);
-          await this.widget.touch(e.conversationId);
         })
         .catch(() => {});
     });

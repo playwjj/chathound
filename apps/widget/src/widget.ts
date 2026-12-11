@@ -36,6 +36,7 @@ export class Widget {
   private readonly seen = new Set<string>();
   private pending: Pending[] = [];
   private isOpen = false;
+  private seenAt = 0;
   private unread = 0;
   private lastRead: number;
   private newest = 0;
@@ -263,6 +264,11 @@ export class Widget {
     }
     this.unread = 0;
     this.updateBadge();
+    // Tell the server the visitor has seen the replies (no email follow-up needed). Throttled.
+    if (this.isOpen && this.api.token && Date.now() - this.seenAt > 5000) {
+      this.seenAt = Date.now();
+      void this.api.req('POST', '/seen', {}, true).catch(() => {});
+    }
   }
 
   // ---------------------------------------------------------------- identity
@@ -355,7 +361,7 @@ export class Widget {
 
   private async load(): Promise<void> {
     try {
-      const r = await this.authed(() => this.api.req<MessagesResponse>('GET', '/messages', undefined, true));
+      const r = await this.authed(() => this.api.req<MessagesResponse>('GET', this.isOpen ? '/messages' : '/messages?seen=0', undefined, true));
       this.ingest(r.messages || []);
     } catch {
       /* next poll / stream will catch up */

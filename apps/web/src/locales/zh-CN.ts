@@ -405,6 +405,15 @@ const zhCN: Record<string, string> = {
   'Write draft': '生成草稿',
   'Write drafts for agents': '为客服生成草稿',
   Yes: '是',
+  Mentions: '提及我的',
+  '{name} mentioned you in a note': '{name} 在备注中提到了你',
+  Webhooks: 'Webhook',
+  'New webhook': '新建 Webhook',
+  Events: '事件',
+  'Signing secret (shown once):': '签名密钥（只显示一次）：',
+  'Delivered: HTTP {status}': '已送达：HTTP {status}',
+  Test: '测试',
+  'POST JSON to your URL when things happen. Verify X-ChatHound-Signature = sha256=HMAC(secret, timestamp + "." + body).': '事件发生时向你的地址 POST JSON。校验方式：X-ChatHound-Signature = sha256=HMAC(密钥, 时间戳 + "." + 请求体)。',
   'You have no settings to manage.': '您没有可管理的设置。',
 };
 export default zhCN;

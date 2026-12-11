@@ -20,6 +20,7 @@ class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() customerId?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() tag?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() needsHuman?: boolean;
+  @ApiPropertyOptional({ description: "'me' or a user id: conversations with a note mentioning them" }) @IsOptional() @IsString() mentioned?: string;
   @ApiPropertyOptional({ description: 'Search text, customer email, or #number' }) @IsOptional() @IsString() @MaxLength(200) q?: string;
 }
 

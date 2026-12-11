@@ -34,6 +34,8 @@ export interface WidgetChannelSettings {
   requireEmail: boolean;
   /** Outside business hours: collect a message + email instead of live chat. */
   offlineMode: 'message' | 'hide';
+  /** Offer the "Return or exchange" form in the widget. */
+  returnRequests: boolean;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null, imap: null };
@@ -44,6 +46,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetChannelSettings = {
   allowedOrigins: [],
   requireEmail: false,
   offlineMode: 'message',
+  returnRequests: true,
 };
 
 export function storeView(s: StoresTable) {

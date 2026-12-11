@@ -36,3 +36,39 @@ test('widget: visitor chats, the agent reply arrives live, the visitor rates the
   await rate.getByRole('button', { name: '5/5' }).click();
   await expect.poll(async () => (await json(api.get(`/v1/conversations/${conv.id}/csat`)))[0]?.rating).toBe(5);
 });
+
+test('widget: return request form becomes a tagged conversation with an order check for agents', async ({ page }) => {
+  const api = await adminApi();
+  const { store, widget } = await seedStore(api, `E2E returns ${Date.now()}`);
+  await page.route('http://127.0.0.1:3399/', (route) =>
+    route.fulfill({ contentType: 'text/html', body: `<!doctype html><html><body><h1>Shop</h1><script src="${BASE}/widget/widget.js" data-channel="${widget.publicKey}" async></script></body></html>` }),
+  );
+  await page.goto('http://127.0.0.1:3399/');
+  const w = page.locator('#chathound-widget');
+  await w.locator('.l').click();
+  await w.getByRole('button', { name: 'Return or exchange an item' }).click();
+  const form = w.locator('form.rf');
+  await expect(form).toBeVisible();
+  await expect(w.locator('.c')).toBeHidden();
+  await form.getByRole('button', { name: 'Send request' }).click();
+  await expect(form).toContainText('Please fill in');
+  await form.getByLabel('Order number').fill('#4242');
+  await form.getByLabel('Email used for the order').fill('rita@example.com');
+  await form.getByLabel('Which items?').fill('Rain jacket, M');
+  await form.getByLabel('Reason').selectOption('damaged');
+  await form.getByLabel('I would like').selectOption('exchange');
+  await form.getByRole('button', { name: 'Send request' }).click();
+  await expect(form).toBeHidden();
+  await expect(w.locator('.c')).toBeVisible();
+  await expect(w.locator('.m.v').last()).toContainText('Order: #4242');
+
+  let conv: any;
+  await expect
+    .poll(async () => {
+      conv = (await json(api.get(`/v1/conversations?storeId=${store.id}`))).data[0];
+      return conv?.tags ?? [];
+    })
+    .toContain('return-request');
+  const msgs = await json(api.get(`/v1/conversations/${conv.id}/messages`));
+  expect(msgs.find((m: any) => m.kind === 'note')?.text).toMatch(/not among the synced orders/);
+});

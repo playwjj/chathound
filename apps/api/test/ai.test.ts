@@ -276,4 +276,46 @@ describe('M3-M5: commerce, AI guardrails, knowledge, widget', () => {
     assert.equal(run.model, 'claude-opus-5-5');
     assert.ok(run.cost > 0, "cost estimated from the configured prices");
   });
+
+  it('widget return request: tagged message, order check for agents only, can be turned off', async () => {
+    const w = new Client(base);
+    const key = widget.publicKey;
+    const cfg = await w.req('GET', `/v1/widget/${key}/config`, undefined, { origin: 'https://shop.test' });
+    assert.equal(cfg.body.returnRequests, true);
+    const start = async () => {
+      const s = await w.req('POST', `/v1/widget/${key}/session`, {}, { origin: 'https://shop.test' });
+      return { origin: 'https://shop.test', 'x-visitor-token': s.body.visitorToken };
+    };
+    const ask = (h: Record<string, string>, body: Record<string, unknown>) =>
+      w.req('POST', `/v1/widget/${key}/return-request`, { orderNumber: '#1001', email: 'ann@example.com', items: 'Trail runner, size 42', reason: 'wrong_size', resolution: 'exchange', ...body }, h);
+    const noteOf = async (convId: string) => (await messages(convId)).find((m) => m.kind === 'note' && /Return request check/.test(m.text))?.text ?? '';
+
+    const h1 = await start();
+    assert.equal((await ask(h1, { reason: 'bored' })).status, 422);
+    const r = await ask(h1, { orderNumber: '1001', email: 'Ann@Example.com', note: 'Too small' });
+    assert.equal(r.status, 201, JSON.stringify(r.body));
+    await drain(app);
+    const conv = (await c.get(`/v1/conversations/${r.body.conversationId}`)).body;
+    assert.ok(conv.tags.includes('return-request'));
+    const first = (await messages(conv.id)).find((m) => m.direction === 'in');
+    assert.match(first.text, /Return request \(exchange\)\nOrder: #1001\nItems: Trail runner, size 42\nReason: Wrong size or fit\nNote: Too small/);
+    assert.match(await noteOf(conv.id), /✓ Order #1001 matches/);
+    // The visitor sees their own request, never the order check.
+    const seen = (await w.req('GET', `/v1/widget/${key}/messages`, undefined, h1)).body;
+    const texts = JSON.stringify(seen);
+    assert.match(texts, /Return request/);
+    assert.doesNotMatch(texts, /Return request check|matches|JD0123456789/);
+
+    const h2 = await start();
+    const wrong = await ask(h2, { email: 'mallory@example.com' });
+    assert.equal(wrong.status, 201);
+    assert.match(await noteOf(wrong.body.conversationId), /exists but the email given \(mallory@example.com\) does not match/);
+    const h3 = await start();
+    const missing = await ask(h3, { orderNumber: '#999999' });
+    assert.match(await noteOf(missing.body.conversationId), /not among the synced orders/);
+
+    await c.patch(`/v1/channels/${widget.id}`, { settings: { returnRequests: false } });
+    assert.equal((await w.req('GET', `/v1/widget/${key}/config`, undefined, { origin: 'https://shop.test' })).body.returnRequests, false);
+    assert.equal((await ask(await start(), {})).status, 404);
+  });
 });

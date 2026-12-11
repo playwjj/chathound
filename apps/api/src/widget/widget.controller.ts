@@ -8,7 +8,7 @@ import { clientIp } from '../auth/actor.js';
 import { Public } from '../auth/decorators.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
 import { EventBus } from '../events/event-bus.js';
-import { VISITOR_FILE_MAX, WidgetService } from './widget.service.js';
+import { RETURN_REASONS, VISITOR_FILE_MAX, WidgetService, type ReturnReason } from './widget.service.js';
 
 class SessionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(100) visitorToken?: string;
@@ -23,6 +23,16 @@ class IdentifyDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
 }
+class ReturnRequestDto {
+  @ApiProperty({ example: '#1001' }) @IsString() @MaxLength(64) orderNumber: string;
+  @ApiProperty({ description: 'Email used for the order' }) @IsEmail() @MaxLength(254) email: string;
+  @ApiProperty({ description: 'Which items, in the visitor\'s words' }) @IsString() @MaxLength(1000) items: string;
+  @ApiProperty({ enum: Object.keys(RETURN_REASONS) }) @IsIn(Object.keys(RETURN_REASONS)) reason: ReturnReason;
+  @ApiProperty({ enum: ['refund', 'exchange'] }) @IsIn(['refund', 'exchange']) resolution: 'refund' | 'exchange';
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(2000) note?: string;
+  @ApiPropertyOptional({ type: [String], description: 'Photos uploaded first via /attachments' }) @IsOptional() @IsArray() @ArrayMaxSize(5) @IsString({ each: true }) attachmentIds?: string[];
+}
+
 class MessagesQuery {
   @ApiPropertyOptional({ description: '0 = background poll, do not mark replies as read' }) @IsOptional() @IsIn(['0', '1']) seen?: string;
 }
@@ -106,6 +116,14 @@ export class WidgetController {
   @HttpCode(200)
   async rate(@Param('key') key: string, @Body() dto: RateDto, @Req() req: Request, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
     return this.widget.rate(await this.widget.visitor(key, origin, token), clientIp(req), dto);
+  }
+
+  /** "Return or exchange" form: becomes a tagged message; the order check goes to agents only. */
+  @Post('return-request')
+  @HttpCode(201)
+  async returnRequest(@Param('key') key: string, @Body() dto: ReturnRequestDto, @Req() req: Request, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
+    if (!dto.items.trim() || !dto.orderNumber.replace(/^#/, '').trim()) throw invalid('Order number and items are required');
+    return this.widget.returnRequest(await this.widget.visitor(key, origin, token), clientIp(req), dto);
   }
 
   @Post('identify')

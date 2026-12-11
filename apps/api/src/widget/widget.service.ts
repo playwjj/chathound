@@ -1,3 +1,4 @@
+import { SYSTEM_ACTOR } from '../auth/actor.js';
 import { HttpStatus, Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import type { ChannelRow } from '../db/schema.js';
@@ -15,6 +16,16 @@ import { AttachmentsService } from '../conversations/attachments.service.js';
 /** What visitors may upload: photos (damaged item, wrong size label) and PDFs (receipts). */
 export const VISITOR_FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic|heif)|application\/pdf)$/;
 export const VISITOR_FILE_MAX = 10 * 1024 * 1024;
+
+export const RETURN_REASONS = {
+  wrong_size: 'Wrong size or fit',
+  damaged: 'Arrived damaged or faulty',
+  not_as_described: 'Not as described',
+  wrong_item: 'Wrong item sent',
+  changed_mind: 'Changed my mind',
+  other: 'Other',
+} as const;
+export type ReturnReason = keyof typeof RETURN_REASONS;
 
 export interface Visitor {
   channel: ChannelRow;
@@ -58,6 +69,7 @@ export class WidgetService {
       greeting: settings.greeting,
       requireEmail: settings.requireEmail,
       offlineMode: settings.offlineMode,
+      returnRequests: settings.returnRequests !== false,
       online: isOpen(parseJson<BusinessHours | null>(store.business_hours, null), store.timezone),
     };
   }
@@ -184,6 +196,50 @@ export class WidgetService {
       attachmentOwner: `visitor:${v.customerId}`,
     });
     return { conversationId: res.conversationId, messageId: res.messageId };
+  }
+
+  /**
+   * "Return or exchange" form. Becomes the visitor's message (so the AI and
+   * agents see it like any other), tagged return-request. Whether the order
+   * number and email match a synced order goes into an internal note for the
+   * agent only: visitors are anonymous and never see order data. Approving
+   * the return stays with people.
+   */
+  async returnRequest(
+    v: Visitor,
+    ip: string | null,
+    dto: { orderNumber: string; email: string; items: string; reason: ReturnReason; resolution: 'refund' | 'exchange'; note?: string; attachmentIds?: string[] },
+  ) {
+    if (v.settings.returnRequests === false) throw new ApiError(HttpStatus.NOT_FOUND, 'not_found', 'Return requests are not available here');
+    await this.limiter.enforce(`widget-return:${ip}`, 10, 3600_000, 'return requests');
+    const number = dto.orderNumber.trim().replace(/^#/, '');
+    const email = dto.email.trim().toLowerCase();
+    const lines = [
+      `Return request (${dto.resolution === 'exchange' ? 'exchange' : 'refund'})`,
+      `Order: #${number}`,
+      `Items: ${dto.items.trim()}`,
+      `Reason: ${RETURN_REASONS[dto.reason]}`,
+      ...(dto.note?.trim() ? [`Note: ${dto.note.trim()}`] : []),
+    ];
+    const sent = await this.send(v, ip, { text: lines.join('\n'), email, attachmentIds: dto.attachmentIds });
+    await this.conversations.addTags(sent.conversationId, ['return-request']);
+
+    const orders = await this.db.selectFrom('order_snapshots').selectAll().where('store_id', '=', v.channel.store_id).where('order_number', 'in', [`#${number}`, number]).execute();
+    const match = orders.find((o) => (o.email ?? '').toLowerCase() === email);
+    let check: string;
+    if (match) {
+      const items = parseJson<Array<{ title?: string; quantity?: number }>>(match.line_items, [])
+        .map((i) => `${i.quantity ?? 1}× ${i.title ?? '?'}`)
+        .join(', ');
+      const placed = match.placed_at ? new Date(match.placed_at).toISOString().slice(0, 10) : 'unknown date';
+      check = `✓ Order ${match.order_number} matches the email given (placed ${placed}, ${match.fulfillment_status ?? match.status ?? 'status unknown'}; ${items || 'no items'}).`;
+    } else if (orders.length) {
+      check = `⚠ Order #${number} exists but the email given (${email}) does not match it. Verify the customer before acting.`;
+    } else {
+      check = `⚠ Order #${number} is not among the synced orders. Check it in the store admin.`;
+    }
+    await this.conversations.note({ ...SYSTEM_ACTOR, name: 'ChatHound' }, sent.conversationId, { text: `Return request check: ${check}` });
+    return sent;
   }
 
   async rate(v: Visitor, ip: string | null, dto: { rating: number; comment?: string }) {

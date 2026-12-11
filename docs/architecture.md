@@ -48,6 +48,7 @@
 ## 接入说明
 
 - **邮件**：在渠道页拿到 `POST /v1/inbound/email/<key>` 与入站密钥（只显示一次）。任何能把原始邮件 POST 出去的转发器都可用（Cloudflare Email Worker、Mailgun/SendGrid 路由、procmail 脚本）。请求体为原始报文，`Content-Type: message/rfc822`，或 JSON `{ "raw": "..." }`；`Authorization: Bearer <入站密钥>`。同一 Message-ID 重复投递是幂等的。
+- **CatalogHound**（v1.x）：店铺连接选 CatalogHound，填地址和 API 令牌（catalog.read、inventory.read、orders.read、customers.read，可加 webhooks.manage）。已发布商品版本（描述、规格属性、变体）连同价格与可售库存进知识库；CatalogHound 汇总的各渠道订单（含物流）进订单快照，「在后台打开」跳到 CatalogHound 订单页。「注册 Webhook」会在 CatalogHound 建订阅并保存其签名密钥；订单变更实时更新，商品发布/下架/改价/库存变化会在 1 分钟后刷新商品知识。签名校验 `t=<ts>,v1=<HMAC>`，超过 1 小时的时间戳拒收。订单列表按下单时间倒序同步，已有旧订单的后续变化依赖 webhook。
 - **IMAP（辅助）**：邮件渠道里可另外开启 IMAP 收信（主机、端口、账号、文件夹，密码加密存储）。每 2 分钟检查一次；首次只拉最近 3 天；邮件留在邮箱里不删除不标记；与转发同时开启时按 Message-ID 去重。进度按 UIDVALIDITY + 最大 UID 记录。
 - **Shopify**：Admin API token，或应用的 Client ID + Client secret（client credentials 自动换取并续期 token，适合 Dev Dashboard 应用）；权限 read_orders / read_customers / read_products，API 密钥用于 webhook 验签；连接后点「注册 Webhook」。缺 read_customers（受保护客户数据）时订单照常同步但不含邮箱/顾客，连接上显示警告；此时按顾客邮箱搜索到的订单仍会关联到该顾客，后续同步不会解除已有关联。
 - **WooCommerce**：REST API 只读密钥；webhook 密钥由 ChatHound 生成。

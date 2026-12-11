@@ -43,6 +43,8 @@ export interface Connector {
   /** Topic when the signature is valid, else null. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): string | null;
   webhookOrder(body: unknown): NormalizedOrder | null;
+  /** Credentials to store after registerWebhooks (e.g. a signing secret the platform issued). */
+  newCredentials?: Record<string, string> | null;
 }
 
 export type Fetch = (url: string, init: RequestInit) => Promise<Response>;
@@ -463,11 +465,14 @@ export class WooConnector implements Connector {
   }
 }
 
-export const PLATFORMS = ['shopify', 'woocommerce'] as const;
+export const PLATFORMS = ['shopify', 'woocommerce', 'cataloghound'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export function makeConnector(platform: string, baseUrl: string, creds: Record<string, string>, fetchFn: Fetch): Connector {
   if (platform === 'shopify') return new ShopifyConnector(baseUrl, creds, fetchFn);
   if (platform === 'woocommerce') return new WooConnector(baseUrl, creds, fetchFn);
+  if (platform === 'cataloghound') return new CatalogHoundConnector(baseUrl, creds, fetchFn);
   throw new CommerceError(`Unsupported platform ${platform}`);
 }
+
+import { CatalogHoundConnector } from './cataloghound.js';

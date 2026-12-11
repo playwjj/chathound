@@ -84,6 +84,9 @@ export class CommerceService {
       if (!creds.accessToken && !(creds.clientId && creds.clientSecret)) {
         throw invalid('Shopify needs an Admin API access token (accessToken), or the app client ID and secret (clientId, clientSecret) to renew tokens automatically');
       }
+    } else if (platform === 'cataloghound') {
+      if (!/^https?:\/\//.test(baseUrl)) throw invalid('CatalogHound URL starts with https://');
+      if (!creds.apiToken?.startsWith('chk_')) throw invalid('CatalogHound needs an API token (chk_…) with catalog.read, inventory.read, orders.read, customers.read');
     } else if (platform === 'woocommerce') {
       if (!/^https?:\/\//.test(baseUrl)) throw invalid('WooCommerce site URL starts with https://');
       if (!creds.consumerKey || !creds.consumerSecret) throw invalid('WooCommerce needs consumerKey and consumerSecret (Read access)');
@@ -169,7 +172,13 @@ export class CommerceService {
   async registerWebhooks(id: string) {
     const c = await this.row(id);
     try {
-      return { results: await this.connector(c).registerWebhooks(this.view(c).webhookUrl) };
+      const conn = this.connector(c);
+      const results = await conn.registerWebhooks(this.view(c).webhookUrl);
+      if (conn.newCredentials) {
+        const creds = { ...this.creds(c), ...conn.newCredentials };
+        await this.db.updateTable('commerce_connections').set({ credentials: this.box.encrypt(JSON.stringify(creds)), updated_at: new Date() }).where('id', '=', c.id).execute();
+      }
+      return { results };
     } catch (e) {
       throw invalid(e instanceof Error ? e.message : String(e));
     }
@@ -325,6 +334,11 @@ export class CommerceService {
     const conn = this.connector(c);
     const topic = conn.verifyWebhook(raw, headers);
     if (!topic) return { ok: false as const };
+    // Catalog changes: refresh the product knowledge (debounced by the job queue's dedupe).
+    if (/^(product|price|inventory)\./.test(topic)) {
+      await this.jobs.enqueue('commerce.sync_products', { connectionId: c.id }, { dedupeKey: `sync_products:${c.id}`, delayMs: 60_000 });
+      return { ok: true as const, topic };
+    }
     if (!/order/i.test(topic)) return { ok: true as const, ignored: topic };
     const order = conn.webhookOrder(body);
     if (order) await this.upsertOrder(c, order);

@@ -9,7 +9,7 @@ import { dateTime } from '../../format';
 const conns = ref<any[]>([]);
 const adding = ref(false);
 const busy = ref(false);
-const form = reactive({ platform: 'shopify', baseUrl: '', accessToken: '', clientId: '', clientSecret: '', webhookSecret: '', consumerKey: '', consumerSecret: '' });
+const form = reactive({ platform: 'shopify', baseUrl: '', accessToken: '', clientId: '', clientSecret: '', webhookSecret: '', consumerKey: '', consumerSecret: '', apiToken: '' });
 
 async function load() {
   conns.value = await api.get('/commerce-connections', { storeId: session.storeId });
@@ -18,7 +18,7 @@ onMounted(load);
 
 async function add() {
   busy.value = true;
-  const credentials = form.platform === 'shopify' ? Object.fromEntries(Object.entries({ accessToken: form.accessToken, clientId: form.clientId, clientSecret: form.clientSecret, webhookSecret: form.webhookSecret }).filter(([, v]) => v)) : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
+  const credentials = form.platform === 'cataloghound' ? { apiToken: form.apiToken } : form.platform === 'shopify' ? Object.fromEntries(Object.entries({ accessToken: form.accessToken, clientId: form.clientId, clientSecret: form.clientSecret, webhookSecret: form.webhookSecret }).filter(([, v]) => v)) : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
   try {
     await api.post(`/stores/${session.storeId}/commerce-connections`, { platform: form.platform, baseUrl: form.baseUrl, credentials });
     adding.value = false;
@@ -76,7 +76,7 @@ async function remove(c: any) {
     <el-dialog v-model="adding" :title="t('Connect a store')" width="560px">
       <el-form label-position="top">
         <el-form-item :label="t('Platform')">
-          <el-radio-group v-model="form.platform"><el-radio-button value="shopify">Shopify</el-radio-button><el-radio-button value="woocommerce">WooCommerce</el-radio-button></el-radio-group>
+          <el-radio-group v-model="form.platform"><el-radio-button value="shopify">Shopify</el-radio-button><el-radio-button value="woocommerce">WooCommerce</el-radio-button><el-radio-button value="cataloghound">CatalogHound</el-radio-button></el-radio-group>
         </el-form-item>
         <template v-if="form.platform === 'shopify'">
           <el-form-item :label="t('Store address')"><el-input v-model="form.baseUrl" placeholder="your-store.myshopify.com" /></el-form-item>
@@ -88,6 +88,11 @@ async function remove(c: any) {
           </div>
           <el-form-item :label="t('API secret key (verifies webhooks)')"><el-input v-model="form.webhookSecret" type="password" show-password /></el-form-item>
           <p class="muted small">{{ t('In Shopify admin: Settings → Apps → Develop apps → create an app with read_orders, read_customers and read_products scopes.') }}</p>
+        </template>
+        <template v-else-if="form.platform === 'cataloghound'">
+          <el-form-item :label="t('CatalogHound URL')"><el-input v-model="form.baseUrl" placeholder="https://pim.yourcompany.com" /></el-form-item>
+          <el-form-item :label="t('API token')"><el-input v-model="form.apiToken" type="password" show-password placeholder="chk_…" /></el-form-item>
+          <p class="muted small">{{ t('Create a token in CatalogHound (Settings → API tokens) with catalog.read, inventory.read, orders.read and customers.read; add webhooks.manage to let ChatHound register its webhook. Published products with prices and stock go to the knowledge base; orders from every channel CatalogHound syncs show up for customers.') }}</p>
         </template>
         <template v-else>
           <el-form-item :label="t('Site URL')"><el-input v-model="form.baseUrl" placeholder="https://yourstore.com" /></el-form-item>

@@ -180,3 +180,9 @@ v1 只读工具集：查顾客订单列表、查单订单详情与物流、查�
 3. CatalogHound 联动放 v1.x；v1 纯 Shopify/Woo 订单快照。
 4. widget 先手动贴码；Shopify app embed 放 v1.x。
 5. 邮件接入转发为主、IMAP 为辅。
+
+## 实施记录
+
+- 2026-12-11 v1.0.0 发布（M1–M6）。真实环境验收：Woo 真店、Shopify 商品、Workers AI 模型、widget、转发邮件、出站邮件通过；三档护栏在真数据上守住。验收发现的 Shopify 缺 scope 降级、token 自动续期、向量缺失兜底、按需草稿审计三项已在 1.0.0 修复。
+- v1.x 已完成：CSAT 满意度与团队报表、SLA 计时与超时升级、按订单金额分流、AI 改写（语气/润色）、历史会话导入（MBOX/CSV/JSON）、CatalogHound 联动。
+- v1.x 待办：Shopify 主题 app embed；Help Scout / Gorgias 原生导出格式自动识别（需真实样本）；IMAP 真实邮箱补验。

@@ -13,6 +13,7 @@ import { AiRunsService } from './runs.service.js';
 import { AccessService } from '../auth/access.service.js';
 
 class EndpointDto {
+  @ApiPropertyOptional({ enum: ['openai', 'anthropic'], description: 'openai = OpenAI-compatible API (default); anthropic = native Claude Messages API' }) @IsOptional() @IsIn(['openai', 'anthropic']) kind?: 'openai' | 'anthropic';
   @ApiProperty({ example: 'https://api.openai.com/v1' }) @IsString() @MaxLength(500) baseUrl: string;
   @ApiPropertyOptional({ description: 'Omit to keep the stored key; empty string removes it' }) @IsOptional() @IsString() @MaxLength(500) apiKey?: string;
   @ApiProperty() @IsString() @MaxLength(128) model: string;

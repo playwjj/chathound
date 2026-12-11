@@ -12,6 +12,7 @@
     "test": "tsc -p tsconfig.json && node --enable-source-maps --test --test-concurrency=1 'dist-test/test/**/*.test.js'"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.20.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-express": "^12.6.3",

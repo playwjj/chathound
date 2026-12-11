@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { after, before, describe, it } from 'node:test';
 import type { INestApplication } from '@nestjs/common';
 import { Client, drain, rawEmail, resetDatabase, startApp, testEnv } from './helpers.js';
-import { fakeModel, fakeShop, installFakes, shopifyOrder } from './fakes.js';
+import { fakeClaude, fakeModel, fakeShop, installFakes, shopifyOrder } from './fakes.js';
 
 testEnv();
 
@@ -224,5 +224,56 @@ describe('M3-M5: commerce, AI guardrails, knowledge, widget', () => {
     assert.equal(msgs.filter((m) => m.direction === 'out').length, 0);
     const runs = await c.get(`/v1/ai-runs?conversationId=${id}`);
     assert.equal(runs.body.data[0].disposition, 'error');
+  });
+
+  it('native Claude API: tool calls, thinking replayed, prompt caching, fallbacks; no Claude embeddings', async () => {
+    const bad = await c.patch(`/v1/stores/${storeId}/ai-settings`, { embedding: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'k', model: 'claude-opus-5-5' } });
+    assert.equal(bad.status, 422);
+    const r = await c.patch(`/v1/stores/${storeId}/ai-settings`, {
+      main: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'sk-ant-test-4242', model: 'claude-opus-5-5', inputPrice: 4, outputPrice: 20 },
+      fast: { kind: 'anthropic', baseUrl: 'https://claude.test', apiKey: 'sk-ant-test-4242', model: 'claude-haiku-5-5' },
+      autoReply: false,
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.equal(r.body.main.kind, 'anthropic');
+    const t = (await c.post(`/v1/stores/${storeId}/ai-settings/test`, { which: 'main' })).body;
+    assert.equal(t.ok, true, JSON.stringify(t));
+    fakeClaude.requests.length = 0;
+    const openaiCalls = fakeModel.requests.filter((q) => q.path.endsWith('/chat/completions')).length;
+
+    const id = await mail('ann@example.com', 'Order again', 'Where is my order #1001?');
+    const draft = (await messages(id)).find((m) => m.kind === 'ai_draft');
+    assert.ok(draft, 'a draft from Claude');
+    assert.match(draft.text, /JD0123456789/);
+    assert.equal(fakeModel.requests.filter((q) => q.path.endsWith('/chat/completions')).length, openaiCalls, 'nothing went to the OpenAI-compatible endpoint');
+
+    const reqs = fakeClaude.requests;
+    for (const q of reqs) {
+      assert.ok([q.headers.get('x-api-key'), q.headers.get('authorization')].some((v) => v?.endsWith('sk-ant-test-4242')));
+      assert.ok(q.headers.get('anthropic-version'));
+      assert.ok(!('temperature' in q.body), 'no sampling parameters');
+      assert.ok(!q.body.messages.some((m: any) => m.role === 'system'), 'system prompt is top-level');
+      assert.deepEqual(q.body.cache_control, { type: 'ephemeral' });
+    }
+    const classify = reqs.find((q) => q.body.model === 'claude-haiku-5-5');
+    assert.ok(classify, 'the fast model classifies');
+    assert.ok(!('fallbacks' in classify.body));
+    const replies = reqs.filter((q) => q.body.model === 'claude-opus-5-5');
+    assert.equal(replies.length, 2, 'tool call, then the answer');
+    assert.equal(replies[0].body.fallbacks, 'default');
+    assert.match(replies[0].headers.get('anthropic-beta') ?? '', /server-side-fallback-2026-07-01/);
+    assert.ok(replies[0].body.tools.some((t: any) => t.name === 'get_order' && t.input_schema));
+    const second = replies[1].body.messages;
+    const assistant = second.find((m: any) => m.role === 'assistant');
+    assert.equal(assistant.content[0].type, 'thinking');
+    assert.equal(assistant.content[0].signature, 'sig-2', 'thinking block replayed unchanged');
+    const results = second.at(-1);
+    assert.equal(results.role, 'user');
+    assert.equal(results.content[0].type, 'tool_result');
+    assert.equal(results.content[0].tool_use_id, assistant.content.find((b: any) => b.type === 'tool_use').id);
+
+    const run = (await c.get(`/v1/ai-runs/${draft.aiRunId}`)).body;
+    assert.equal(run.model, 'claude-opus-5-5');
+    assert.ok(run.cost > 0, "cost estimated from the configured prices");
   });
 });

@@ -12,6 +12,7 @@ import { INTENT_NAMES, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 import type { ModelEndpoint } from './provider.js';
 
 interface StoredEndpoint {
+  kind?: 'openai' | 'anthropic';
   baseUrl: string;
   /** SecretBox-encrypted. */
   apiKey: string | null;
@@ -52,6 +53,7 @@ const DEFAULTS: StoredSettings = {
 };
 
 export interface EndpointInput {
+  kind?: 'openai' | 'anthropic';
   baseUrl: string;
   apiKey?: string | null;
   model: string;
@@ -119,7 +121,7 @@ export class AiSettingsService {
 
   private open(e: StoredEndpoint | null): ModelEndpoint | null {
     if (!e) return null;
-    return { baseUrl: e.baseUrl, apiKey: e.apiKey ? this.box.decrypt(e.apiKey) : '', model: e.model, inputPrice: e.inputPrice, outputPrice: e.outputPrice };
+    return { kind: e.kind ?? 'openai', baseUrl: e.baseUrl, apiKey: e.apiKey ? this.box.decrypt(e.apiKey) : '', model: e.model, inputPrice: e.inputPrice, outputPrice: e.outputPrice };
   }
 
   /** Decrypted config for internal use. The fast model falls back to the main one. */
@@ -144,7 +146,7 @@ export class AiSettingsService {
   async view(storeId: string) {
     const s = await this.stored(storeId);
     const ep = (e: StoredEndpoint | null) =>
-      e ? { baseUrl: e.baseUrl, model: e.model, apiKey: e.apiKey ? maskSecret(this.box.decrypt(e.apiKey)) : null, inputPrice: e.inputPrice ?? 0, outputPrice: e.outputPrice ?? 0 } : null;
+      e ? { kind: e.kind ?? 'openai', baseUrl: e.baseUrl, model: e.model, apiKey: e.apiKey ? maskSecret(this.box.decrypt(e.apiKey)) : null, inputPrice: e.inputPrice ?? 0, outputPrice: e.outputPrice ?? 0 } : null;
     return {
       enabled: s.enabled,
       main: ep(s.main),
@@ -172,6 +174,7 @@ export class AiSettingsService {
     // An omitted key keeps the stored one (the console only ever sees it masked).
     const apiKey = input.apiKey === undefined ? (current?.apiKey ?? null) : input.apiKey ? this.box.encrypt(input.apiKey) : null;
     return {
+      kind: input.kind === 'anthropic' ? 'anthropic' : 'openai',
       baseUrl: input.baseUrl.replace(/\/+$/, ''),
       apiKey,
       model: input.model.trim(),
@@ -209,7 +212,7 @@ export class AiSettingsService {
       ...(dto.enabled !== undefined && { enabled: dto.enabled }),
       main: this.endpoint(dto.main, cur.main),
       fast: this.endpoint(dto.fast, cur.fast),
-      embedding: this.endpoint(dto.embedding, cur.embedding),
+      embedding: dto.embedding?.kind === 'anthropic' ? (() => { throw invalid('Claude has no embeddings API: pick an OpenAI-compatible embedding endpoint (or leave it empty for keyword search)'); })() : this.endpoint(dto.embedding, cur.embedding),
       ...(dto.autoReply !== undefined && { autoReply: dto.autoReply }),
       ...(dto.disabledIntents !== undefined && { disabledIntents: [...new Set(dto.disabledIntents)] }),
       ...(dto.drafts !== undefined && { drafts: dto.drafts }),

@@ -89,7 +89,7 @@ export class AiService {
         const r = await embed(ep, ['connection test']);
         tokens = { prompt: r.tokens, completion: 0 };
       } else {
-        const r = await chat(ep, [{ role: 'user', content: 'Reply with the single word: OK' }], { maxTokens: 5, timeoutMs: 20_000 });
+        const r = await chat(ep, [{ role: 'user', content: 'Reply with the single word: OK' }], { maxTokens: 5, timeoutMs: 30_000 });
         tokens = r.usage;
       }
       await this.runs.record({ storeId, purpose: 'test', model: ep.model, promptTokens: tokens.prompt, completionTokens: tokens.completion, cost: cost(ep, tokens.prompt, tokens.completion), latencyMs: Date.now() - started, disposition: 'tested' });

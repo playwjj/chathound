@@ -133,6 +133,13 @@ docker compose exec api node dist/cli.js unlock <username>           # 清除登
 - 自带最小 SigV4 客户端（`common/s3.ts`，无 SDK 依赖），签名已对照 AWS 文档示例校验。下载经 API 鉴权后转发，不暴露预签名链接。
 - 清理孤儿上传、顾客数据删除时同步删除存储中的对象。
 
+## 原生 Claude 接入（v1.6）
+
+- 设置 → AI：主模型 / 快速模型可选「Claude API」或「OpenAI 兼容」。选 Claude 时默认 `https://api.anthropic.com`，模型可选 `claude-opus-5-5`（默认）、`claude-sonnet-5-5`、`claude-haiku-5-5`（快速模型默认），自动填入官方价格用于成本估算；也可手填其他模型 ID。
+- 实现：`ai/anthropic.ts`，使用官方 `@anthropic-ai/sdk`，经 `external.fetch` 发出（测试可替换）。系统提示放顶层；工具结果以 `tool_result` 回传；Claude 返回的内容块（含 thinking 块）在工具循环中原样回放；启用自动提示缓存；不发送 temperature（新模型已不接受）；`max_tokens` 至少 16000（thinking 计入其中，只按实际产生计费）。
+- 支持的新模型（Opus 5.5、Sonnet 5.5 等）启用服务端拒答回退（`fallbacks: "default"`）：若安全分类器拒答，同一次调用内自动改由回退模型作答。
+- Claude 没有向量接口：知识库向量模型仍需 OpenAI 兼容接口，或留空使用关键词检索。
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

@@ -5,6 +5,7 @@ export const router = createRouter({
   history: createWebHistory(),
   routes: [
     { path: '/login', component: () => import('./views/Login.vue'), meta: { public: true } },
+    { path: '/rate/:token', component: () => import('./views/Rate.vue'), meta: { public: true } },
     { path: '/password', component: () => import('./views/ChangePassword.vue') },
     { path: '/two-factor', component: () => import('./views/TwoFactorRequired.vue') },
     {
@@ -25,8 +26,11 @@ export const router = createRouter({
 });
 
 router.beforeEach(async (to) => {
+  if (to.meta.public) {
+    if (to.path === '/login' && !session.loaded) await loadSession();
+    return true;
+  }
   if (!session.loaded) await loadSession();
-  if (to.meta.public) return true;
   if (!session.me) return { path: '/login', query: { next: to.fullPath } };
   if (session.me.mustChangePassword && to.path !== '/password') return '/password';
   if (!session.me.mustChangePassword && session.me.twoFactor?.setupRequired && to.path !== '/two-factor') return '/two-factor';

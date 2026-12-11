@@ -13,11 +13,15 @@ import { KnowledgeController } from './knowledge/knowledge.controller.js';
 import { KnowledgeService } from './knowledge/knowledge.service.js';
 import { WebhooksController } from './webhooks/webhooks.controller.js';
 import { WebhooksService } from './webhooks/webhooks.service.js';
+import { CsatController } from './csat/csat.controller.js';
+import { CsatService } from './csat/csat.service.js';
+import { ReportsController } from './reports/reports.controller.js';
+import { ReportsService } from './reports/reports.service.js';
 import { WidgetController } from './widget/widget.controller.js';
 import { WidgetService } from './widget/widget.service.js';
 
 export const FEATURE_MODULES: any[] = [];
-export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController];
+export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController];
 export const FEATURE_PROVIDERS: any[] = [
   EmailService,
   CommerceService,
@@ -29,4 +33,6 @@ export const FEATURE_PROVIDERS: any[] = [
   PipelineService,
   WidgetService,
   WebhooksService,
+  CsatService,
+  ReportsService,
 ];

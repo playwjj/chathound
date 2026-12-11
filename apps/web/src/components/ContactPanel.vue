@@ -15,6 +15,7 @@ const router = useRouter();
 const customer = ref<any>(null);
 const cost = ref<{ runs: number; cost: number; promptTokens: number; completionTokens: number } | null>(null);
 const refreshing = ref(false);
+const csat = ref<Array<{ status: string; rating: number | null; comment: string | null }>>([]);
 const tagInput = ref('');
 const note = ref('');
 const open = ref(['conv', 'orders', 'contact']);
@@ -23,6 +24,7 @@ async function load() {
   customer.value = await api.get(`/customers/${props.conversation.customer.id}`);
   note.value = customer.value.note ?? '';
   cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
+  csat.value = await api.get(`/conversations/${props.conversation.id}/csat`).catch(() => []);
 }
 onMounted(load);
 watch(() => props.conversation.id, load);
@@ -93,6 +95,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
           <div class="kv"><span>{{ t('Language') }}</span><span>{{ conversation.language || '—' }}</span></div>
           <div v-if="cost && cost.runs" class="kv"><span>{{ t('AI cost') }}</span><span :title="`${cost.promptTokens} + ${cost.completionTokens} tokens`">{{ usd(cost.cost) }} · {{ cost.runs }} {{ t('runs') }}</span></div>
           <div class="kv"><span>{{ t('Created') }}</span><span>{{ dateTime(conversation.createdAt) }}</span></div>
+          <div v-if="csat.length" class="kv"><span>CSAT</span><span :title="csat[0].comment ?? ''">{{ csat[0].rating ? '★'.repeat(csat[0].rating) : t(`csat.${csat[0].status}`) }}</span></div>
           <div class="tags">
             <el-tag v-for="tag in conversation.tags" :key="tag" size="small" :closable="can('inbox.manage')" @close="setTags(conversation.tags.filter((x: string) => x !== tag))">{{ tag }}</el-tag>
             <el-input v-if="can('inbox.manage')" v-model="tagInput" size="small" :placeholder="t('+ tag')" style="width: 90px" @keydown.enter="addTag" @blur="addTag" />

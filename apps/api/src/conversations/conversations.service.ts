@@ -485,6 +485,9 @@ export class ConversationsService {
     if (!conv.assignee_id && actor.kind === 'user') patch.assignee_id = actor.id;
     await this.db.updateTable('conversations').set(patch).where('id', '=', conv.id).execute();
     this.events.emit({ type: 'conversation.updated', storeId: conv.store_id, conversationId: conv.id });
+    if (nextStatus && nextStatus !== conv.status) {
+      this.events.emit({ type: 'conversation.status_changed', storeId: conv.store_id, conversationId: conv.id, data: { from: conv.status, to: nextStatus } });
+    }
     return this.message(msg.id);
   }
 

@@ -13,11 +13,14 @@ export interface AutoReplySettings {
   acknowledge: { enabled: boolean; text: string };
   /** Sent when a customer writes outside business hours (once per conversation per closed period). */
   outsideHours: { enabled: boolean; text: string };
+  /** After a conversation is resolved, email the customer a 1-5 rating link. */
+  csat: { enabled: boolean; delayMinutes: number; text: string };
 }
 
 export const DEFAULT_AUTO_REPLY: AutoReplySettings = {
   acknowledge: { enabled: false, text: 'Thanks for contacting us! We received your message and will reply soon.' },
   outsideHours: { enabled: false, text: 'Thanks for your message. We are currently closed and will reply when we are back.' },
+  csat: { enabled: false, delayMinutes: 10, text: 'How did we do? Please rate your conversation with us — it takes one click.' },
 };
 
 function localParts(date: Date, timeZone: string): { weekday: number; minutes: number } {

@@ -379,6 +379,23 @@ export interface WebhooksTable {
   updated_at: Ts;
 }
 
+export interface CsatSurveysTable {
+  id: string;
+  store_id: string;
+  conversation_id: string;
+  customer_id: string;
+  assignee_id: string | null;
+  token_hash: string;
+  email: string;
+  /** scheduled | sent | answered | cancelled */
+  status: string;
+  rating: number | null;
+  comment: string | null;
+  created_at: Ts;
+  sent_at: Ts | null;
+  responded_at: Ts | null;
+}
+
 export interface DB {
   users: UsersTable;
   roles: RolesTable;
@@ -409,6 +426,7 @@ export interface DB {
   ai_runs: AiRunsTable;
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;
+  csat_surveys: CsatSurveysTable;
 }
 
 import type { Selectable, Updateable } from 'kysely';

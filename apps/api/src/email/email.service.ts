@@ -269,30 +269,41 @@ export class EmailService {
     if (conv.customer_last_seen_at && conv.customer_last_seen_at >= msg.created_at) return { skipped: 'seen in the widget' };
     const contact = await this.customers.contactEmail(conv.customer_id);
     if (!contact) return { skipped: 'no email left' };
+    const store = await this.stores.getRow(conv.store_id);
+    const text = `${msg.body_text}\n\n—\nThis is a reply to your chat with ${store.name}. You can answer this email to continue.`;
+    const sent = await this.sendFromStore(conv.store_id, contact.email, replySubject(conv.subject ?? `Your chat with ${store.name}`, conv.number), text, msg.id);
+    if (!sent) return { skipped: 'store has no usable email channel' };
+    return { to: contact.email };
+  }
+
+  /**
+   * Send a standalone email from the store's first active email channel
+   * (widget follow-ups, CSAT surveys). False when the store has none.
+   */
+  async sendFromStore(storeId: string, to: string, subject: string, text: string, idSeed: string): Promise<boolean> {
     const channel = await this.db
       .selectFrom('channels')
       .selectAll()
-      .where('store_id', '=', conv.store_id)
+      .where('store_id', '=', storeId)
       .where('kind', '=', 'email')
       .where('is_active', '=', 1)
       .orderBy('created_at')
       .executeTakeFirst();
-    if (!channel) return { skipped: 'store has no email channel' };
+    if (!channel) return false;
     const settings = parseJson<EmailChannelSettings>(channel.settings, {} as EmailChannelSettings);
-    if (!settings.address) return { skipped: 'email channel has no address' };
-    const store = await this.stores.getRow(conv.store_id);
+    if (!settings.address) return false;
+    const store = await this.stores.getRow(storeId);
     const domain = settings.address.split('@')[1] ?? 'chathound.local';
-    const text = `${msg.body_text}\n\n—\nThis is a reply to your chat with ${store.name}. You can answer this email to continue.`;
     await this.transport(channel).sendMail({
       from: this.fromHeader(settings, store.name),
-      to: contact.email,
-      subject: replySubject(conv.subject ?? `Your chat with ${store.name}`, conv.number),
+      to,
+      subject,
       text,
       html: textToHtml(text),
-      messageId: `<${msg.id.toLowerCase()}.f${randomToken(4)}@${domain}>`,
+      messageId: `<${idSeed.toLowerCase()}.${randomToken(4)}@${domain}>`,
       attachments: [],
     });
-    return { to: contact.email };
+    return true;
   }
 
   // ---------- IMAP (secondary inbound path) ----------

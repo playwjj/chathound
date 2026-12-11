@@ -32,6 +32,7 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome).
 - Knowledge base (policies, FAQ, product catalog) with RAG retrieval
 - Intent classification, tiered AI replies, usage & cost dashboard
 - Basic automation rules, business hours, auto-replies
+- CSAT surveys and team performance report
 - English/Chinese UI, dark mode, single Docker image + compose
 
 Roadmap and milestones: [docs/plan.md](docs/plan.md).

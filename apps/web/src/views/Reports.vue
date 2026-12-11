@@ -5,6 +5,9 @@ import { session } from '../session';
 import { t } from '../i18n';
 import { dateTime, usd } from '../format';
 import AiRunDrawer from '../components/AiRunDrawer.vue';
+import TeamReport from './TeamReport.vue';
+
+const tab = ref<'team' | 'ai'>('team');
 
 const days = ref(30);
 const usage = ref<any>(null);
@@ -31,14 +34,20 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
 <template>
   <div class="page">
     <div class="row" style="margin-bottom: 16px">
-      <h1 class="grow" style="margin: 0">{{ t('AI usage & audit') }}</h1>
+      <h1 style="margin: 0">{{ t('Reports') }}</h1>
+      <el-radio-group v-model="tab" size="small" style="margin-left: 16px">
+        <el-radio-button value="team">{{ t('Team & satisfaction') }}</el-radio-button>
+        <el-radio-button value="ai">{{ t('AI usage & audit') }}</el-radio-button>
+      </el-radio-group>
+      <span class="grow" />
       <el-radio-group v-model="days" size="small" @change="load">
         <el-radio-button :value="7">7 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="30">30 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="90">90 {{ t('days') }}</el-radio-button>
       </el-radio-group>
     </div>
-    <template v-if="usage">
+    <TeamReport v-if="tab === 'team'" :days="days" />
+    <template v-if="tab === 'ai' && usage">
       <div class="tiles">
         <div class="card tile"><div class="muted small">{{ t('Estimated cost') }}</div><div class="big">{{ usd(usage.totals.cost) }}</div></div>
         <div class="card tile"><div class="muted small">{{ t('Tokens') }}</div><div class="big">{{ (usage.totals.prompt + usage.totals.completion).toLocaleString() }}</div></div>
@@ -82,7 +91,7 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
         </div>
       </div>
     </template>
-    <div class="card" style="margin-top: 16px; padding: 0">
+    <div v-if="tab === 'ai'" class="card" style="margin-top: 16px; padding: 0">
       <div class="row" style="padding: 12px">
         <h3 class="grow" style="margin: 0">{{ t('AI runs') }}</h3>
         <el-select v-model="disposition" size="small" clearable :placeholder="t('All outcomes')" style="width: 180px" @change="runsPage = 1; loadRuns()">

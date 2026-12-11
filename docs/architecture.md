@@ -65,6 +65,11 @@ docker compose exec api node dist/cli.js reset-password <username>   # 打印一
 docker compose exec api node dist/cli.js unlock <username>           # 清除登录失败锁定
 ```
 
+## 满意度与团队报表（v1.x）
+
+- **CSAT**：店铺设置里开启后，会话被解决（含「发送并解决」）且曾有回复时，按设定延迟给顾客发一封带评分链接的邮件（经店铺的邮件渠道发出）；延迟期间会话被重新打开则不发；同一会话 24 小时内只发一次。链接是一次性随机令牌（库里只存哈希），打开 `/rate/<token>` 一键 1–5 分并可留言，30 天内可修改。评分写入会话时间线。
+- **团队报表**（报表 → 团队与满意度）：新建/解决量、首次响应与解决时长中位数、AI 首答占比、按客服的指派/解决/回复/AI 辅助回复/首次响应/CSAT、评分分布与顾客评价。
+
 ## 出站 Webhook
 
 设置 → Webhook 配置地址与订阅事件：`conversation.created`、`conversation.status_changed`、`message.created`（仅顾客可见消息，不含内部备注）、`ai.auto_replied`、`ai.handoff`。每次投递为 JSON POST：

@@ -1,0 +1,47 @@
+name: Docker Hub description
+
+# Keep the Docker Hub overview in sync with README.md.
+# Relative links/images are rewritten to absolute GitHub URLs first,
+# because Docker Hub cannot resolve repository-relative paths.
+on:
+  push:
+    branches: [main]
+    paths:
+      - README.md
+      - .github/workflows/dockerhub-description.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  update-description:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate Docker Hub overview from README.md
+        run: |
+          python3 - <<'PYEOF'
+          import re
+          src = open("README.md").read()
+          RAW = "https://raw.githubusercontent.com/playwjj/chathound/main/"
+          BLOB = "https://github.com/playwjj/chathound/blob/main/"
+          src = re.sub(r'(!\[[^\]]*\]\()(?!https?://)([^)]+)(\))',
+                       lambda m: m.group(1) + RAW + m.group(2) + m.group(3), src)
+          src = re.sub(r'(src=")(?!https?://)([^"]+)(")',
+                       lambda m: m.group(1) + RAW + m.group(2) + m.group(3), src)
+          src = re.sub(r'(href=")(?!https?://|#|mailto:)([^"]+)(")',
+                       lambda m: m.group(1) + BLOB + m.group(2) + m.group(3), src)
+          src = re.sub(r'(\]\()(?!https?://|#)([^)]+)(\))',
+                       lambda m: m.group(1) + BLOB + m.group(2) + m.group(3), src)
+          open("/tmp/dockerhub-overview.md", "w").write(src)
+          PYEOF
+      - name: Update Docker Hub description
+        uses: peter-evans/dockerhub-description@v4
+        with:
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+          repository: passport888/chathound
+          short-description: "Self-hosted AI helpdesk for e-commerce: unified inbox, order context, BYOK AI with guardrails."
+          readme-filepath: /tmp/dockerhub-overview.md

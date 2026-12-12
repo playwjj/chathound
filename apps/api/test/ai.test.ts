@@ -92,6 +92,10 @@ describe('M3-M5: commerce, AI guardrails, knowledge, widget', () => {
     assert.equal((await c.patch(`/v1/stores/${storeId}/ai-settings`, { minConfidence: 0.3 })).status, 422);
     const t = await c.post(`/v1/stores/${storeId}/ai-settings/test`, { which: 'main' });
     assert.equal(t.body.ok, true);
+    // Echoing the masked key back must not overwrite the real one.
+    await c.patch(`/v1/stores/${storeId}/ai-settings`, { main: { baseUrl: 'https://llm.test/v1', apiKey: 'sk-real-7777', model: 'main-model' } });
+    const echo = await c.patch(`/v1/stores/${storeId}/ai-settings`, { main: { baseUrl: 'https://llm.test/v1', apiKey: '••••0000', model: 'main-model' } });
+    assert.equal(echo.body.main.apiKey, '••••7777');
   });
 
   it('with auto-replies off, an order question gets a cited draft, not a reply', async () => {

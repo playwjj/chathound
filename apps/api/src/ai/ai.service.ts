@@ -63,6 +63,25 @@ function orderForModel(o: OrderView) {
   };
 }
 
+/** Turn a provider failure into an actionable sentence for the settings page. */
+export function explainConnectionError(e: unknown): string {
+  const raw = e instanceof Error ? e.message : String(e);
+  const status = e instanceof ProviderError ? e.status : 0;
+  const hint =
+    status === 401 || status === 403
+      ? 'The provider rejected the API key. Check the key is correct, active, and belongs to this provider.'
+      : status === 429
+        ? 'The provider is rate-limiting or the quota/balance is used up. Check billing and usage limits, then retry.'
+        : status === 404
+          ? 'Not found: the base URL or model name is probably wrong. Check both against the provider docs.'
+          : status >= 500
+            ? 'The provider returned a server error. It is usually temporary — retry in a few minutes.'
+            : /cannot reach|timeout|timed out|abort|fetch failed|ECONNREFUSED|ENOTFOUND/i.test(raw)
+              ? 'Cannot reach the endpoint. Check the base URL, and that the server can reach it (for local Ollama, use the host address reachable from the container).'
+              : null;
+  return hint ? `${hint} (${raw})` : raw;
+}
+
 @Injectable()
 export class AiService {
   private readonly logger = new Logger('AI');
@@ -95,7 +114,7 @@ export class AiService {
       await this.runs.record({ storeId, purpose: 'test', model: ep.model, promptTokens: tokens.prompt, completionTokens: tokens.completion, cost: cost(ep, tokens.prompt, tokens.completion), latencyMs: Date.now() - started, disposition: 'tested' });
       return { ok: true, model: ep.model, latencyMs: Date.now() - started };
     } catch (e) {
-      return { ok: false, model: ep.model, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, model: ep.model, error: explainConnectionError(e) };
     }
   }
 

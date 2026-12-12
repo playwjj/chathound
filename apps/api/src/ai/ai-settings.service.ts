@@ -7,7 +7,7 @@ import { ApiError } from '../common/errors.js';
 import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
 import { parseJson } from '../common/json.js';
-import { maskSecret, SecretBox } from '../common/secrets.js';
+import { isMaskedSecret, maskSecret, SecretBox } from '../common/secrets.js';
 import { INTENT_NAMES, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 import type { ModelEndpoint } from './provider.js';
 
@@ -171,8 +171,9 @@ export class AiSettingsService {
     if (input === undefined) return current;
     if (!/^https?:\/\//.test(input.baseUrl)) throw invalid('Base URL starts with http:// or https://');
     if (!input.model?.trim()) throw invalid('Model name is required');
-    // An omitted key keeps the stored one (the console only ever sees it masked).
-    const apiKey = input.apiKey === undefined ? (current?.apiKey ?? null) : input.apiKey ? this.box.encrypt(input.apiKey) : null;
+    // An omitted key — or the masked value echoed back from the view — keeps the stored one.
+    const keep = input.apiKey === undefined || (typeof input.apiKey === 'string' && isMaskedSecret(input.apiKey));
+    const apiKey = keep ? (current?.apiKey ?? null) : input.apiKey ? this.box.encrypt(input.apiKey) : null;
     return {
       kind: input.kind === 'anthropic' ? 'anthropic' : 'openai',
       baseUrl: input.baseUrl.replace(/\/+$/, ''),
@@ -229,7 +230,8 @@ export class AiSettingsService {
     if (next.embedding && embedKey(next.embedding) !== embedKey(cur.embedding)) {
       await this.jobs.enqueue('kb.reindex_store', { storeId }, { dedupeKey: `kb.reindex:${storeId}` });
     }
-    const logged = { ...dto, main: dto.main ? { ...dto.main, apiKey: dto.main.apiKey ? '(changed)' : undefined } : dto.main, fast: dto.fast ? { ...dto.fast, apiKey: dto.fast.apiKey ? '(changed)' : undefined } : dto.fast, embedding: dto.embedding ? { ...dto.embedding, apiKey: dto.embedding.apiKey ? '(changed)' : undefined } : dto.embedding };
+    const keyMark = (e: EndpointInput | null | undefined) => (e ? { ...e, apiKey: e.apiKey && !isMaskedSecret(e.apiKey) ? '(changed)' : undefined } : e);
+    const logged = { ...dto, main: keyMark(dto.main), fast: keyMark(dto.fast), embedding: keyMark(dto.embedding) };
     await this.audit.record(actor, { action: 'ai.settings_updated', entityType: 'store', entityId: storeId, changes: logged });
     return this.view(storeId);
   }

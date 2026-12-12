@@ -33,3 +33,8 @@ export function maskSecret(value: string): string {
   if (!value) return '';
   return value.length <= 8 ? '••••' : `••••${value.slice(-4)}`;
 }
+
+/** True for a value produced by maskSecret (a client echoing the masked view back). */
+export function isMaskedSecret(value: string): boolean {
+  return /^•{4}/.test(value.trim());
+}

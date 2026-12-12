@@ -32,6 +32,21 @@ function setKind(k: 'main' | 'fast' | 'embedding', kind: 'openai' | 'anthropic')
     e.model = '';
   }
 }
+/** Provider presets for OpenAI-compatible endpoints: pick one, paste the key, done. */
+const presets: Array<{ id: string; label: string; baseUrl: string; models: Record<'main' | 'fast' | 'embedding', string> }> = [
+  { id: 'openai', label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', models: { main: 'gpt-4o-mini', fast: 'gpt-4o-mini', embedding: 'text-embedding-3-small' } },
+  { id: 'deepseek', label: 'DeepSeek', baseUrl: 'https://api.deepseek.com', models: { main: 'deepseek-chat', fast: 'deepseek-chat', embedding: '' } },
+  { id: 'qwen', label: 'Qwen (DashScope)', baseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1', models: { main: 'qwen-plus', fast: 'qwen-turbo', embedding: 'text-embedding-v3' } },
+  { id: 'workers-ai', label: 'Cloudflare Workers AI', baseUrl: 'https://api.cloudflare.com/client/v4/accounts/<account-id>/ai/v1', models: { main: '@cf/meta/llama-3.3-70b-instruct-fp8-fast', fast: '@cf/meta/llama-3.1-8b-instruct', embedding: '@cf/baai/bge-m3' } },
+  { id: 'ollama', label: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', models: { main: 'llama3.1', fast: 'llama3.2', embedding: 'nomic-embed-text' } },
+];
+function applyPreset(k: 'main' | 'fast' | 'embedding', id: string) {
+  const p = presets.find((x) => x.id === id);
+  if (!p) return;
+  eps[k].kind = 'openai';
+  eps[k].baseUrl = p.baseUrl;
+  if (p.models[k]) eps[k].model = p.models[k];
+}
 function pickClaude(k: 'main' | 'fast' | 'embedding', id: string) {
   const m = claudeModels.find((x) => x.id === id);
   eps[k].model = id;
@@ -111,6 +126,13 @@ const labels: Record<string, string> = { main: 'Main model (replies)', fast: 'Fa
         <el-radio-button value="openai">{{ t('OpenAI-compatible') }}</el-radio-button>
       </el-radio-group>
       <p v-if="k === 'embedding' && eps.embedding.on" class="muted small">{{ t('Claude has no embeddings API: use an OpenAI-compatible embedding model here.') }}</p>
+      <div v-if="(k === 'main' || eps[k].on) && eps[k].kind === 'openai'" class="row preset">
+        <span class="muted small">{{ t('Provider preset') }}</span>
+        <el-select :placeholder="t('Pick a provider to fill the URL and model')" style="width: 320px" @update:model-value="(v: string) => applyPreset(k, v)">
+          <el-option v-for="p in presets" :key="p.id" :label="p.label" :value="p.id" :disabled="k === 'embedding' && !p.models.embedding" />
+        </el-select>
+        <span class="muted small">{{ t('Then paste your API key below.') }}</span>
+      </div>
       <div v-if="k === 'main' || eps[k].on" class="grid">
         <el-input v-model="eps[k].baseUrl" :placeholder="t('Base URL')" />
         <el-select v-if="eps[k].kind === 'anthropic'" :model-value="eps[k].model" filterable allow-create @update:model-value="(v: string) => pickClaude(k, v)">

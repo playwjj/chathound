@@ -3,12 +3,38 @@
  *   node dist/cli.js reset-two-factor <username>   remove the authenticator (lost phone)
  *   node dist/cli.js reset-password <username>     set a temporary password (printed once)
  *   node dist/cli.js unlock <username>             clear failed sign-in lockouts
+ *   OLD_SECRET_KEY=<old> node dist/cli.js rotate-secret-key [--dry-run]
+ *                                                  re-encrypt stored credentials with the new SECRET_KEY
  * With docker compose: docker compose exec api node dist/cli.js <command> <username>
  */
 process.env.WORKER_ENABLED = 'false';
 
 const [command, username] = process.argv.slice(2);
-const usage = 'Usage: node dist/cli.js reset-two-factor|reset-password|unlock <username>';
+const usage = 'Usage: node dist/cli.js reset-two-factor|reset-password|unlock <username>\n       OLD_SECRET_KEY=<old> node dist/cli.js rotate-secret-key [--dry-run]';
+
+if (command === 'rotate-secret-key') {
+  // Runs before the app starts: the app itself would read credentials with the new key.
+  const { loadConfig } = await import('./config.js');
+  const { createDatabase } = await import('./db/database.js');
+  const { rotateSecrets } = await import('./common/rotate-secrets.js');
+  const cfg = loadConfig();
+  const dryRun = process.argv.includes('--dry-run');
+  const db = createDatabase(cfg.db);
+  let exit = 0;
+  try {
+    const r = await rotateSecrets(db, process.env.OLD_SECRET_KEY ?? '', cfg.secretKey, { dryRun });
+    const parts = Object.entries(r.rotated).map(([k, n]) => `${k} ${n}`);
+    console.log(`${dryRun ? 'Dry run: would re-encrypt' : 'Re-encrypted'}: ${parts.join(', ') || 'nothing'}${r.alreadyNew ? ` (${r.alreadyNew} already on the new key)` : ''}.`);
+    if (!dryRun) console.log('Restart ChatHound with the new SECRET_KEY. Existing sign-in sessions stay valid.');
+  } catch (e) {
+    console.error(e instanceof Error ? e.message : e);
+    exit = 1;
+  } finally {
+    await db.destroy();
+  }
+  process.exit(exit);
+}
+
 if (!command || !username || !['reset-two-factor', 'reset-password', 'unlock'].includes(command)) {
   console.error(usage);
   process.exit(2);

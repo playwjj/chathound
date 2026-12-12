@@ -1,3 +1,4 @@
+import { RetentionService } from './retention.service.js';
 import { InboxNotificationsService } from '../notifications/inbox-notifications.service.js';
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
@@ -21,6 +22,7 @@ export class MaintenanceService {
     @Inject(DATABASE) private readonly db: Database,
     private readonly files: FileStore,
     private readonly notifications: InboxNotificationsService,
+    private readonly retention: RetentionService,
   ) {}
 
   async run(now = new Date()) {
@@ -48,8 +50,8 @@ export class MaintenanceService {
       await this.files.remove(a.file_key).catch(() => {});
       await this.db.deleteFrom('attachments').where('id', '=', a.id).execute();
     }
-    const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length, notifications: await this.notifications.cleanup(now) };
-    if (Object.values(result).some((v) => v > 0)) this.logger.log(`Cleaned up ${JSON.stringify(result)}`);
+    const result = { jobs, sessions, challenges, counters, failures, attachments: orphans.length, notifications: await this.notifications.cleanup(now), retention: await this.retention.run(now).catch((e) => (this.logger.warn(`Retention failed: ${e}`), null)) };
+    if (Object.values(result).some((v) => typeof v === 'number' && v > 0)) this.logger.log(`Cleaned up ${JSON.stringify(result)}`);
     return result;
   }
 }

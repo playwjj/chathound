@@ -76,7 +76,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   app.use(express.json({ limit: '5mb', verify: captureRaw }));
   app.use(bodyParserErrors);
   app.use(cookieParser());
-  app.setGlobalPrefix('v1', { exclude: [{ path: 'healthz', method: RequestMethod.GET }, { path: 'metrics', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('v1', { exclude: [{ path: 'healthz', method: RequestMethod.GET }, { path: 'readyz', method: RequestMethod.GET }, { path: 'metrics', method: RequestMethod.GET }] });
   app.useGlobalPipes(new ValidationPipe({ whitelist: true, forbidNonWhitelisted: true, transform: true, errorHttpStatusCode: 422 }));
   app.useGlobalFilters(new ErrorFilter());
 
@@ -107,7 +107,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   if (existsSync(resolve(webDir, 'index.html'))) {
     app.use(express.static(webDir, { index: false, maxAge: '1h' }));
     app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz' || req.path === '/metrics') return next();
+      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz' || req.path === '/readyz' || req.path === '/metrics') return next();
       res.sendFile(resolve(webDir, 'index.html'));
     });
   }

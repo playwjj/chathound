@@ -30,5 +30,5 @@ COPY --from=build /app/apps/widget/dist ./public/widget
 RUN mkdir -p /data/files && chown -R node:node /data
 USER node
 EXPOSE 3000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -qO- http://127.0.0.1:3000/healthz || exit 1
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s CMD wget -qO- http://127.0.0.1:${PORT:-3000}/readyz || exit 1
 CMD ["node", "--enable-source-maps", "dist/main.js"]

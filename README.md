@@ -1,8 +1,10 @@
+<p align="center"><img src="docs/assets/chathound-icon.png" alt="ChatHound" width="120" /></p>
+
 # ChatHound
 
 **Self-hosted AI helpdesk for e-commerce merchants.** Unified inbox (email + website widget), order context beside every conversation, and AI replies powered by *your own* model key — your customer data never leaves your server.
 
-> Status: v1.7.0. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
+> Status: v1.8.0. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
 
 [简体中文](README.zh-CN.md)
 

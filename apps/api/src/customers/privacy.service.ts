@@ -1,3 +1,4 @@
+import { purgeConversations } from '../conversations/purge.js';
 import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import { AuditService } from '../audit/audit.service.js';
@@ -91,23 +92,9 @@ export class PrivacyService {
     const files: string[] = [];
     const counts = { conversations: convIds.length, messages: 0, attachments: 0, orders: 0, aiRuns: 0 };
     await this.db.transaction().execute(async (trx) => {
-      if (convIds.length) {
-        const atts = await trx
-          .selectFrom('attachments')
-          .innerJoin('messages', 'messages.id', 'attachments.message_id')
-          .select(['attachments.id', 'attachments.file_key'])
-          .where('messages.conversation_id', 'in', convIds)
-          .execute();
-        files.push(...atts.map((a) => a.file_key));
-        counts.attachments = atts.length;
-        if (atts.length) await trx.deleteFrom('attachments').where('id', 'in', atts.map((a) => a.id)).execute();
-        counts.messages = Number((await trx.deleteFrom('messages').where('conversation_id', 'in', convIds).executeTakeFirst()).numDeletedRows);
-        counts.aiRuns = Number((await trx.deleteFrom('ai_runs').where('conversation_id', 'in', convIds).executeTakeFirst()).numDeletedRows);
-        await trx.deleteFrom('conversation_tags').where('conversation_id', 'in', convIds).execute();
-        await trx.deleteFrom('csat_surveys').where('conversation_id', 'in', convIds).execute();
-        await trx.deleteFrom('external_mappings').where('entity_type', '=', 'import_conversation').where('local_id', 'in', convIds).execute();
-        await trx.deleteFrom('conversations').where('id', 'in', convIds).execute();
-      }
+      const purged = await purgeConversations(trx, convIds);
+      files.push(...purged.files);
+      Object.assign(counts, { messages: purged.counts.messages, attachments: purged.counts.attachments, aiRuns: purged.counts.aiRuns });
       counts.orders = Number(
         (
           await trx

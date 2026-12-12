@@ -58,6 +58,13 @@ export interface UserRolesTable {
   role_id: string;
 }
 
+export interface EventRelayTable {
+  id: Generated<number>;
+  origin: string;
+  payload: string;
+  created_at: Ts;
+}
+
 export interface NotificationsTable {
   id: string;
   user_id: string;
@@ -472,6 +479,7 @@ export interface DB {
   teams: TeamsTable;
   saved_views: SavedViewsTable;
   notifications: NotificationsTable;
+  event_relay: EventRelayTable;
   team_members: TeamMembersTable;
   sessions: SessionsTable;
   login_challenges: LoginChallengesTable;

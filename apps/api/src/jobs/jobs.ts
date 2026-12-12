@@ -1,5 +1,5 @@
 import { metrics } from '../common/metrics.js';
-import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
+import { BeforeApplicationShutdown, Inject, Injectable, Logger } from '@nestjs/common';
 import { hostname } from 'node:os';
 import { sql } from 'kysely';
 import { APP_CONFIG, type AppConfig } from '../config.js';
@@ -53,7 +53,7 @@ export function jobView(j: JobsTable) {
  * workers side by side; jobs are claimed with FOR UPDATE SKIP LOCKED.
  */
 @Injectable()
-export class JobsService implements OnApplicationShutdown {
+export class JobsService implements BeforeApplicationShutdown {
   private readonly logger = new Logger('Jobs');
   readonly handlers = new Map<string, JobHandler>();
   readonly workerId = `${hostname()}:${process.pid}:${randomToken(4)}`;
@@ -149,7 +149,8 @@ export class JobsService implements OnApplicationShutdown {
     this.logger.log(`Worker ${this.workerId} started (concurrency ${this.cfg.workerConcurrency})`);
   }
 
-  async onApplicationShutdown() {
+  /** Stop claiming and let running jobs finish while the database is still open. */
+  async beforeApplicationShutdown() {
     if (!this.running) return;
     this.running = false;
     this.wake?.();

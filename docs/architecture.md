@@ -188,6 +188,35 @@ scrape_configs:
 - 顾客页、知识库页支持 `?open=<id>` 直接打开；收件箱支持 `?folder=mine|unassigned|all`。
 - 管理员（`stores.manage`）左侧显示「快速上手」清单（创建店铺、添加渠道、连接店铺、配置 AI、知识库文章、邀请成员、快捷回复或规则、第一个会话），状态由 `GET /v1/onboarding?storeId=` 实时计算，全部完成或手动隐藏后消失。
 
+## 多实例与可用性（v1.8）
+
+- `ROLE`：`all`（默认，单进程全包）、`web`（只处理 HTTP，不跑后台任务）、`worker`（后台任务与定时任务）。旧的 `WORKER_ENABLED=false` 仍可用。
+- 多实例时实时事件经数据库中转（`EVENT_RELAY=db`，`ROLE` 不是 `all` 时默认开启）：每个实例把自己产生的事件写入 `event_relay`，每 0.5 秒拉取其他实例的事件，只推给本机的实时连接（控制台、挂件）；通知、webhook、SLA、CSAT 等副作用只在产生事件的实例执行一次。记录保留 5 分钟。任务队列本就用 `FOR UPDATE SKIP LOCKED`，可多 worker 并行。
+- 示例：一个 `ROLE=worker` 加若干 `ROLE=web` 副本，同一数据库与同一附件存储（多机时用 S3），负载均衡需支持长连接（SSE）。
+- `/healthz`：存活（进程在、数据库可达）。`/readyz`：就绪（已迁移与初始化、未在停机、数据库可达），否则 503；镜像 HEALTHCHECK 用 `/readyz`。
+- 启动时等待数据库最长 `DB_WAIT_SECONDS`（默认 60 秒）。收到 SIGTERM：先报未就绪，可选等待 `SHUTDOWN_GRACE_SECONDS`，结束实时连接（客户端自动重连到其他实例），停止领取任务并等进行中的任务完成，再关闭数据库连接。compose 设 `stop_grace_period: 30s`。
+- docker-compose 现在把 `.env` 中的可选设置（S3、`WORKER_CONCURRENCY`、`TRUST_PROXY`、`ROLE` 等）传入容器；之前只传了少数几项。
+
+## 数据保留（v1.8）
+
+设置 → 数据保留（`users.manage`），每项可「永久保留」或限期，由每日维护执行并写一条 `retention.applied` 审计：
+- 已解决的会话（至少 30 天）：按最后一条消息时间，连同消息、附件文件、AI 记录、标签、CSAT、通知一起删除；未处理/待回复/延后的不删。每天最多 5000 个，余下次日继续。
+- AI 调用明细（至少 7 天）：清空上下文、工具调用、输入摘要、输出与引用，保留 token 与成本供报表。
+- 审计日志（至少 90 天）。
+接口：`PATCH /v1/settings { retention: { conversationsDays, aiDetailsDays, auditDays } }`，`null` 为永久。删除会话的逻辑与顾客「彻底删除」共用。
+
+## 更换 SECRET_KEY（v1.8）
+
+`SECRET_KEY` 只用于加密存储的凭据（模型 key、店铺连接凭据、邮箱密码、webhook 签名密钥、两步验证密钥），登录会话不受影响。更换步骤：停服务 → `.env` 改为新 key → `docker compose run --rm -e OLD_SECRET_KEY='<旧 key>' api node dist/cli.js rotate-secret-key`（可先加 `--dry-run`）→ 启动。在一个事务内完成；有任何值新旧 key 都打不开就整体不改；中断后可重跑（已是新 key 的会跳过）。
+
+## 大数据量性能（v1.8）
+
+`apps/api/test/bench.ts` 生成 N 个会话（每个 6 条消息）到独立库并测常用接口：`npx tsc -p tsconfig.json && BENCH_CONVERSATIONS=50000 node dist-test/test/bench.js`。5 万会话 / 30 万消息时发现并修复：
+- 搜索：消息全文匹配原本作为大 OR 里的子查询逐行执行（>5 分钟），改为先用独立、有上限的查询求出匹配的会话与顾客 id；用户输入转为安全的布尔全文查询（含 `@` 的邮箱曾导致 500）；含中日韩文字时改用文本匹配（默认分词器不切分中文）。
+- 列表：计数不再连接顾客/渠道/成员/团队表；最新消息预览只查本页会话；新增 `(store_id, last_message_at)`、`(customer_id, last_message_at)`、`messages(created_at, direction, kind)` 索引。
+- 侧栏计数并发查询；控制台「加载更多」不再刷新侧栏，团队与视图计数最多 15 秒刷新一次。
+- 团队报表的首次回复统计改为基于筛选后会话的关联查询，不再拼接大 id 列表。
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

@@ -16,6 +16,18 @@ import { customerView } from '../customers/customers.service.js';
 export const STATUSES = ['open', 'pending', 'resolved', 'snoozed'] as const;
 export type ConversationStatus = (typeof STATUSES)[number];
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
+/**
+ * User text as a boolean full-text query: every word required, as a prefix.
+ * Operators (@ + - < > ( ) ~ * " …) in the input are dropped, so "a@b.com"
+ * cannot break the syntax; words under the index's 3-character minimum are skipped.
+ */
+export function booleanQuery(term: string): string {
+  const words = term.match(/[\p{L}\p{N}_]+/gu) ?? [];
+  return [...new Set(words.filter((w) => w.length >= 3))].slice(0, 10).map((w) => `+${w}*`).join(' ');
+}
+
+/** Most ids one search term expands to (per source). */
+const SEARCH_CAP = 2000;
 
 /**
  * Message kinds:
@@ -110,13 +122,47 @@ export class ConversationsService {
   }
 
   // ---------- reading ----------
+  /** Conversations whose messages match (full-text), newest first, capped. */
+  private async fullTextConversationIds(term: string): Promise<string[]> {
+    if (/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(term)) {
+      // The default full-text parser keeps a run of CJK characters as one token, so match text instead.
+      const like = `%${term.replace(/[%_\\]/g, '\\$&')}%`;
+      const rows = await this.db.selectFrom('messages').select('conversation_id').distinct().where('body_text', 'like', like).limit(SEARCH_CAP).execute();
+      return rows.map((r) => r.conversation_id);
+    }
+    const query = booleanQuery(term);
+    if (!query) return [];
+    const rows = await sql<{ conversation_id: string }>`
+      SELECT conversation_id FROM messages
+      WHERE MATCH(body_text) AGAINST (${query} IN BOOLEAN MODE)
+      GROUP BY conversation_id ORDER BY MAX(created_at) DESC LIMIT ${SEARCH_CAP}`.execute(this.db);
+    return rows.rows.map((r) => r.conversation_id);
+  }
+
+  /** Customers matching by name or email, or by an order number (#1001, 1001, SO-1001). */
+  private async searchCustomerIds(q: ListQuery, term: string, like: string): Promise<string[]> {
+    let byName = this.db
+      .selectFrom('customers')
+      .select('id')
+      .where((eb) => eb.or([eb('email', 'like', like), eb('name', 'like', like)]));
+    if (q.storeId) byName = byName.where('store_id', '=', q.storeId);
+    if (q.storeIds) byName = byName.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
+    const [named, ordered] = await Promise.all([
+      byName.limit(SEARCH_CAP).execute(),
+      this.db
+        .selectFrom('order_snapshots')
+        .select('customer_id')
+        .where('customer_id', 'is not', null)
+        .where('order_number', 'in', [term, term.startsWith('#') ? term.slice(1) : `#${term}`])
+        .limit(100)
+        .execute(),
+    ]);
+    return [...new Set([...named.map((r) => r.id), ...ordered.map((r) => r.customer_id!)])];
+  }
+
   async list(actor: Actor, q: ListQuery): Promise<Page<unknown>> {
-    let query = this.db
-      .selectFrom('conversations')
-      .innerJoin('customers', 'customers.id', 'conversations.customer_id')
-      .innerJoin('channels', 'channels.id', 'conversations.channel_id')
-      .leftJoin('users', 'users.id', 'conversations.assignee_id')
-      .leftJoin('teams', 'teams.id', 'conversations.team_id');
+    // Filters touch conversations only, so the count needs no joins.
+    let query = this.db.selectFrom('conversations');
     if (q.teamId === 'none') query = query.where('conversations.team_id', 'is', null);
     else if (q.teamId === 'mine')
       query = query.where('conversations.team_id', 'in', this.db.selectFrom('team_members').select('team_id').where('user_id', '=', actor.userId ?? '-'));
@@ -149,33 +195,24 @@ export class ConversationsService {
       const term = q.q.trim();
       const like = `%${term.replace(/[%_\\]/g, '\\$&')}%`;
       const num = /^#?\d+$/.test(term) ? Number(term.replace('#', '')) : null;
-      // Full-text over messages, plus subject / customer / conversation number.
-      const ftIds = this.db
-        .selectFrom('messages')
-        .select('conversation_id')
-        .where(sql<boolean>`MATCH(body_text) AGAINST (${term} IN BOOLEAN MODE)`);
+      // Matching ids are resolved first with separate, bounded queries: as
+      // subqueries inside one big OR, MariaDB re-ran the full-text match per row.
+      const [ftIds, customerIds] = await Promise.all([this.fullTextConversationIds(term), this.searchCustomerIds(q, term, like)]);
       query = query.where((eb) =>
         eb.or([
           eb('conversations.subject', 'like', like),
-          eb('customers.email', 'like', like),
-          eb('customers.name', 'like', like),
-          eb('conversations.id', 'in', ftIds),
+          ...(ftIds.length ? [eb('conversations.id', 'in', ftIds)] : []),
+          ...(customerIds.length ? [eb('conversations.customer_id', 'in', customerIds)] : []),
           ...(num !== null ? [eb('conversations.number', '=', num)] : []),
-          // An order number (#1001, 1001, SO-1001) finds that customer's conversations.
-          eb(
-            'conversations.customer_id',
-            'in',
-            this.db
-              .selectFrom('order_snapshots')
-              .select('customer_id')
-              .where('customer_id', 'is not', null)
-              .where('order_number', 'in', [term, term.startsWith('#') ? term.slice(1) : `#${term}`]),
-          ),
         ]),
       );
     }
     const [rows, count] = await Promise.all([
       query
+        .innerJoin('customers', 'customers.id', 'conversations.customer_id')
+        .innerJoin('channels', 'channels.id', 'conversations.channel_id')
+        .leftJoin('users', 'users.id', 'conversations.assignee_id')
+        .leftJoin('teams', 'teams.id', 'conversations.team_id')
         .select([
           'conversations.id',
           'conversations.number',
@@ -216,7 +253,7 @@ export class ConversationsService {
             JOIN (SELECT conversation_id, MAX(created_at) AS t FROM messages
                   WHERE conversation_id IN (${sql.join(ids)}) AND kind = 'message' GROUP BY conversation_id) x
               ON x.conversation_id = m.conversation_id AND x.t = m.created_at
-            WHERE m.kind = 'message'`.execute(this.db).then((r) => r.rows)
+            WHERE m.kind = 'message' AND m.conversation_id IN (${sql.join(ids)})`.execute(this.db).then((r) => r.rows)
         : [],
     ]);
     return {
@@ -268,30 +305,18 @@ export class ConversationsService {
     let base = this.db.selectFrom('conversations');
     if (storeId) base = base.where('store_id', '=', storeId);
     if (storeIds) base = base.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
-    const rows = await base
-      .select(['status', (eb) => eb.fn.countAll<number>().as('n')])
-      .groupBy('status')
-      .execute();
-    const mine = await base
-      .select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('assignee_id', '=', actor.userId ?? '-')
-      .where('status', 'in', ['open', 'pending'])
-      .executeTakeFirstOrThrow();
-    const unassigned = await base
-      .select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('assignee_id', 'is', null)
-      .where('status', '=', 'open')
-      .executeTakeFirstOrThrow();
-    const needsHuman = await base
-      .select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('needs_human', '=', 1)
-      .where('status', 'in', ['open', 'pending'])
-      .executeTakeFirstOrThrow();
-    const mentions = await base
-      .select((eb) => eb.fn.countAll<number>().as('n'))
-      .where('status', 'in', ['open', 'pending'])
-      .where('id', 'in', this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${(actor.userId ?? '-').replace(/[^A-Z0-9]/gi, '')}"%`))
-      .executeTakeFirstOrThrow();
+    const count = (qb: typeof base) => qb.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow();
+    const [rows, mine, unassigned, needsHuman, mentions] = await Promise.all([
+      base.select(['status', (eb) => eb.fn.countAll<number>().as('n')]).groupBy('status').execute(),
+      count(base.where('assignee_id', '=', actor.userId ?? '-').where('status', 'in', ['open', 'pending'])),
+      count(base.where('assignee_id', 'is', null).where('status', '=', 'open')),
+      count(base.where('needs_human', '=', 1).where('status', 'in', ['open', 'pending'])),
+      count(
+        base
+          .where('status', 'in', ['open', 'pending'])
+          .where('id', 'in', this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${(actor.userId ?? '-').replace(/[^A-Z0-9]/gi, '')}"%`)),
+      ),
+    ]);
     return {
       mentions: Number(mentions.n),
       byStatus: Object.fromEntries(STATUSES.map((s) => [s, Number(rows.find((r) => r.status === s)?.n ?? 0)])),

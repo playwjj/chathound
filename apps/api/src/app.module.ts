@@ -1,4 +1,9 @@
-import { Controller, Get, Inject, Injectable, Logger, Module, OnApplicationBootstrap, Query, Param, Post, HttpCode } from '@nestjs/common';
+import { RetentionService } from './maintenance/retention.service.js';
+import { BeforeApplicationShutdown, Controller, Get, Inject, Injectable, Logger, Module, OnApplicationBootstrap, Query, Param, Post, HttpCode, Res } from '@nestjs/common';
+import type { Response } from 'express';
+import { EventBus } from './events/event-bus.js';
+import { EventRelay } from './events/event-relay.js';
+import { Readiness } from './common/readiness.js';
 import { APP_GUARD } from '@nestjs/core';
 import { ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { IsIn, IsOptional, IsString } from 'class-validator';
@@ -43,7 +48,7 @@ import { FEATURE_MODULES, FEATURE_PROVIDERS, FEATURE_CONTROLLERS } from './featu
 
 /** On start: migrations, preset roles, first super admin, worker. */
 @Injectable()
-export class Bootstrap implements OnApplicationBootstrap {
+export class Bootstrap implements OnApplicationBootstrap, BeforeApplicationShutdown {
   private readonly logger = new Logger('Bootstrap');
 
   constructor(
@@ -52,9 +57,28 @@ export class Bootstrap implements OnApplicationBootstrap {
     private readonly accounts: AccountsService,
     private readonly jobs: JobsService,
     private readonly pipeline: PipelineService,
+    private readonly relay: EventRelay,
+    private readonly readiness: Readiness,
+    private readonly bus: EventBus,
   ) {}
 
+  /** The database may come up after us (compose, orchestrators): wait for it. */
+  private async waitForDatabase() {
+    const deadline = Date.now() + this.cfg.dbWaitSeconds * 1000;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        await sql`SELECT 1`.execute(this.db);
+        return;
+      } catch (e) {
+        if (Date.now() >= deadline) throw e;
+        if (attempt === 1 || attempt % 10 === 0) this.logger.warn(`Waiting for the database (${(e as Error).message})`);
+        await new Promise((r) => setTimeout(r, Math.min(5000, 250 * attempt)));
+      }
+    }
+  }
+
   async onApplicationBootstrap() {
+    await this.waitForDatabase();
     const applied = await migrateToLatest(this.db);
     if (applied.length) this.logger.log(`Applied migrations: ${applied.join(', ')}`);
     const warn = secretKeyWarning(this.cfg.secretKey);
@@ -65,6 +89,17 @@ export class Bootstrap implements OnApplicationBootstrap {
       this.jobs.start();
       this.pipeline.startScheduler();
     }
+    await this.relay.start();
+    this.readiness.ready = true;
+    this.logger.log(`Ready (role ${this.cfg.role}${this.cfg.workerEnabled ? ', worker on' : ', worker off'}${this.cfg.eventRelay ? ', event relay on' : ''})`);
+  }
+
+  /** Graceful stop: report not ready, end live streams (clients reconnect), then let jobs finish. */
+  async beforeApplicationShutdown() {
+    this.readiness.ready = false;
+    this.readiness.draining = true;
+    this.bus.closeStreams();
+    if (this.cfg.shutdownGraceSeconds > 0) await new Promise((r) => setTimeout(r, this.cfg.shutdownGraceSeconds * 1000));
   }
 
   private async ensureAdmin() {
@@ -98,13 +133,30 @@ export class SystemController {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly jobs: JobsService,
+    private readonly readiness: Readiness,
   ) {}
 
+  /** Liveness: the process answers and reaches the database. */
   @Public()
   @Get('healthz')
   async healthz() {
     await sql`SELECT 1`.execute(this.db);
     return { status: 'ok' };
+  }
+
+  /** Readiness: migrated, bootstrapped, not draining, database reachable. 503 otherwise. */
+  @Public()
+  @Get('readyz')
+  async readyz(@Res({ passthrough: true }) res: Response) {
+    let db = true;
+    try {
+      await sql`SELECT 1`.execute(this.db);
+    } catch {
+      db = false;
+    }
+    const ready = this.readiness.ready && !this.readiness.draining && db;
+    if (!ready) res.status(503);
+    return { status: ready ? 'ready' : 'not_ready', db, draining: this.readiness.draining };
   }
 
   @Public()
@@ -169,6 +221,7 @@ export class SystemController {
     InboxNotificationsService,
     TwoFactorService,
     SettingsService,
+    RetentionService,
     { provide: APP_GUARD, useClass: AuthGuard },
     AccountsService,
     JobsService,

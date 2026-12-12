@@ -197,4 +197,20 @@ describe('teams', () => {
     assert.equal(r.body.total, 8);
     assert.equal((await ana.get(`/v1/onboarding?storeId=${storeId}`)).status, 403);
   });
+
+  it('search: operators in the query are safe, emails and Chinese text are found', async () => {
+    const id = await mail('Order help');
+    const { booleanQuery } = await import('../src/conversations/conversations.service.js');
+    assert.equal(booleanQuery('a@b.com "x" -y'), '+com*');
+    assert.equal(booleanQuery('ab'), '');
+    assert.equal(booleanQuery('c12@example.com'), '+c12* +example* +com*');
+    const conv = (await admin.get(`/v1/conversations/${id}`)).body;
+    const r = await admin.get(`/v1/conversations?q=${encodeURIComponent(conv.customer.email)}`);
+    assert.equal(r.status, 200, JSON.stringify(r.body));
+    assert.ok(r.body.data.some((c: any) => c.id === id));
+    await admin.post(`/v1/conversations/${id}/notes`, { text: '顾客想要退货并换一个尺码' });
+    const zh = await admin.get(`/v1/conversations?q=${encodeURIComponent('退货')}`);
+    assert.ok(zh.body.data.some((c: any) => c.id === id), 'Chinese words inside a sentence match');
+    for (const bad of ['+', '"', '(', '@@', '*a']) assert.equal((await admin.get(`/v1/conversations?q=${encodeURIComponent(bad)}`)).status, 200, bad);
+  });
 });

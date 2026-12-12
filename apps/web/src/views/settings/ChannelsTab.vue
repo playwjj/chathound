@@ -116,6 +116,13 @@ async function sendTest(c: any) {
   if (r.ok) ElMessage.success(t('Test message sent to {to} — check the inbox (and spam folder).', { to: r.to }));
   else ElMessage.error(r.error);
 }
+// --- One-click widget install (Shopify / WooCommerce) ---
+const installTab = ref<Record<string, string>>({});
+function widgetParts(c: any) {
+  const src = /src="([^"]+)"/.exec(c.snippet ?? '')?.[1] ?? '';
+  const key = /data-channel="([^"]+)"/.exec(c.snippet ?? '')?.[1] ?? c.publicKey ?? '';
+  return { src, key, base: src.replace(/\/widget\/widget\.js$/, '') };
+}
 function copy(text: string) {
   void navigator.clipboard.writeText(text).then(() => ElMessage.success(t('Copied')));
 }
@@ -150,8 +157,29 @@ function copy(text: string) {
         <div class="small muted">Authorization: Bearer &lt;{{ t('inbound secret') }}&gt;</div>
       </template>
       <template v-else>
-        <div class="small" style="margin-top: 8px">{{ t('Paste this before </body> on your store theme:') }}</div>
-        <div class="row"><code class="code grow">{{ c.snippet }}</code><el-button size="small" text @click="copy(c.snippet)">{{ t('Copy') }}</el-button></div>
+        <el-tabs v-model="installTab[c.id]" style="margin-top: 8px">
+          <el-tab-pane :label="t('Any website')" name="generic">
+            <div class="small">{{ t('Paste this before </body> on your store theme:') }}</div>
+            <div class="row"><code class="code grow">{{ c.snippet }}</code><el-button size="small" text @click="copy(c.snippet)">{{ t('Copy') }}</el-button></div>
+          </el-tab-pane>
+          <el-tab-pane label="Shopify" name="shopify">
+            <ol class="small steps">
+              <li>{{ t('In Shopify admin go to Online Store → Themes → Customize.') }}</li>
+              <li>{{ t('Add a Custom liquid section (or App embeds → custom code) at the end of the page and paste this snippet:') }}</li>
+            </ol>
+            <div class="row"><code class="code grow">{{ c.snippet }}</code><el-button size="small" text @click="copy(c.snippet)">{{ t('Copy') }}</el-button></div>
+            <div class="small muted">{{ t('Save and publish the theme; the chat bubble appears on every page. No Shopify app install needed.') }}</div>
+          </el-tab-pane>
+          <el-tab-pane label="WooCommerce" name="woo">
+            <ol class="small steps">
+              <li>{{ t('Download the ChatHound widget plugin (single PHP file) from the project repository: integrations/woocommerce/ and upload it in WordPress → Plugins → Add New → Upload.') }}</li>
+              <li>{{ t('Activate it, then open Settings → ChatHound and paste these two values:') }}</li>
+            </ol>
+            <div class="row"><span class="small muted" style="width: 130px">{{ t('ChatHound URL') }}</span><code class="code grow">{{ widgetParts(c).base }}</code><el-button size="small" text @click="copy(widgetParts(c).base)">{{ t('Copy') }}</el-button></div>
+            <div class="row"><span class="small muted" style="width: 130px">{{ t('Channel key') }}</span><code class="code grow">{{ widgetParts(c).key }}</code><el-button size="small" text @click="copy(widgetParts(c).key)">{{ t('Copy') }}</el-button></div>
+            <div class="small muted">{{ t('No plugin? The Any website snippet works in a Customizer footer / code-snippets plugin too.') }}</div>
+          </el-tab-pane>
+        </el-tabs>
       </template>
     </div>
     <el-empty v-if="!channels.length" :description="t('Add an email address or website chat to receive conversations.')" />
@@ -242,4 +270,5 @@ h4 { margin: 8px 0; }
 .err { color: #e5484d; }
 .dns { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
 .dns .code { white-space: pre-wrap; word-break: break-all; }
+.steps { margin: 4px 0 8px; padding-left: 18px; display: flex; flex-direction: column; gap: 4px; }
 </style>

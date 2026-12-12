@@ -218,7 +218,7 @@ export class AiService {
   }
 
   // ---------- tools ----------
-  private tools(cfg: AiConfig, verified: boolean): ToolSpec[] {
+  private tools(cfg: AiConfig, verified: boolean, liveStock = false): ToolSpec[] {
     const t: ToolSpec[] = [
       {
         type: 'function',
@@ -237,6 +237,16 @@ export class AiService {
         },
       },
     ];
+    if (liveStock) {
+      t.push({
+        type: 'function',
+        function: {
+          name: 'check_stock',
+          description: 'Live stock and restock information from CatalogHound, by SKU or product name. Use for availability / when-will-it-be-back questions; catalog stock in search_products may be stale.',
+          parameters: { type: 'object', properties: { query: { type: 'string', description: 'SKU or product name' } }, required: ['query'] },
+        },
+      });
+    }
     if (cfg.shareOrderData && verified) {
       t.push(
         {
@@ -277,6 +287,20 @@ export class AiService {
           sources: hits.map((h) => h.sourceId),
         };
       }
+      case 'check_stock': {
+        const query = String(args?.query ?? '').slice(0, 120);
+        try {
+          const rows = await this.commerce.liveStock(ctx.storeId, query);
+          if (rows === null) return { result: { found: false, note: 'Live stock is not connected for this store; do not state stock levels.' }, sources: [], error: 'not_connected' };
+          if (!rows.length) return { result: { found: false, note: `No product matched "${query}" in live stock.` }, sources: [], error: 'not_found' };
+          return {
+            result: rows.map((r) => ({ source_id: `stock:${r.sku}`, sku: r.sku, title: r.title, available: r.available, onHand: r.onHand, incoming: r.incoming, expectedRestock: r.eta })),
+            sources: rows.map((r) => `stock:${r.sku}`),
+          };
+        } catch (e) {
+          return { result: { found: false, note: 'Live stock lookup failed; do not state stock levels.' }, sources: [], error: e instanceof Error ? e.message.slice(0, 200) : 'stock_error' };
+        }
+      }
       case 'list_customer_orders': {
         const orders = await this.commerce.ordersForCustomer(ctx.customerId, 5);
         return {
@@ -304,7 +328,7 @@ export class AiService {
     await this.settings.assertBudget(ctx.storeId);
     const ep: ModelEndpoint = cfg.main;
     const verified = await this.customers.isVerified(ctx.customerId);
-    const tools = this.tools(cfg, verified);
+    const tools = this.tools(cfg, verified, await this.commerce.hasLiveStock(ctx.storeId).catch(() => false));
     const cls = opts.classification;
     const language = cls?.language;
     const system = [
@@ -315,6 +339,7 @@ export class AiService {
       '- Every fact you state must be backed by a source_id from a tool result; list them in "citations".',
       '- If tools do not give you what is needed, or results contradict each other, set "handoff": true and explain why in "handoff_reason" — a human will take over.',
       '- Never promise refunds, discounts, compensation, exceptions or delivery dates. You may say a teammate will review the request.',
+      '- For stock / restock questions use check_stock when available (live data beats catalog text). Quote an expected restock date only when the tool returns one, as an estimate, never as a promise.',
       ...(verified
         ? []
         : ['- The customer is not verified (anonymous chat). Do not discuss specific orders; ask them to write from the email address used for the order, and set "handoff": true for order questions.']),

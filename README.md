@@ -96,7 +96,7 @@ Settings → Store connections. All read-only; ChatHound never writes to your st
 
 - **Shopify** — custom app access token, or Client ID + Client secret with automatic token renewal. `read_orders` is required; without `read_customers` orders still sync (matched to customers by email) with a visible warning.
 - **WooCommerce** — consumer key/secret from the REST API settings.
-- **CatalogHound** — scoped API token; products and stock flow into the knowledge base and AI context.
+- **CatalogHound** — scoped API token; products flow into the knowledge base, and the AI checks **live stock / restock ETA** through CatalogHound when customers ask about availability (cited, never guessed; honest fallback when not connected).
 
 ### Website widget
 
@@ -105,6 +105,8 @@ Create a widget channel and paste the snippet it gives you before `</body>` in y
 ```html
 <script src="https://your-chathound.example.com/widget/widget.js" data-channel="wg_..." async></script>
 ```
+
+The channel page has one-click install tabs: **Shopify** (Custom liquid / app-embed snippet, no app install) and **WooCommerce** (single-file plugin in [`integrations/woocommerce/`](integrations/woocommerce/) — upload, activate, paste your ChatHound URL + channel key under Settings → ChatHound).
 
 ## Upgrading & backups
 

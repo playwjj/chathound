@@ -31,6 +31,18 @@ export interface NormalizedProduct {
   variants: Array<{ title: string; sku: string | null; price: string | null; inventory: number | null }>;
 }
 
+/** Live stock for one SKU, as answered to the AI stock tool. */
+export interface StockLevel {
+  sku: string;
+  title: string | null;
+  available: number | null;
+  onHand: number | null;
+  /** Units on order / inbound, when the source tracks purchasing. */
+  incoming: number | null;
+  /** Expected restock date (ISO), only when the source states one. */
+  eta: string | null;
+}
+
 export interface Connector {
   /** Non-fatal problems found while talking to the store (shown on the connection). */
   warnings?: string[];
@@ -39,6 +51,8 @@ export interface Connector {
   orderByNumber(number: string): Promise<NormalizedOrder | null>;
   ordersUpdatedSince(since: Date, cursor: string | null): Promise<{ orders: NormalizedOrder[]; next: string | null }>;
   products(cursor: string | null): Promise<{ products: NormalizedProduct[]; next: string | null }>;
+  /** Live stock lookup by SKU or product name (only sources that can answer in real time). */
+  stock?(query: string): Promise<StockLevel[]>;
   registerWebhooks(callbackUrl: string): Promise<string[]>;
   /** Topic when the signature is valid, else null. */
   verifyWebhook(rawBody: Buffer, headers: Record<string, string | string[] | undefined>): string | null;

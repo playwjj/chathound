@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { CommerceError, type Connector, type Fetch, type NormalizedOrder, type NormalizedProduct } from './connectors.js';
+import { CommerceError, type Connector, type Fetch, type NormalizedOrder, type NormalizedProduct, type StockLevel } from './connectors.js';
 
 /**
  * CatalogHound (the product library in the same self-hosted stack) as a data
@@ -173,6 +173,62 @@ export class CatalogHoundConnector implements Connector {
       };
     });
     return { products: products.filter((x): x is NormalizedProduct => !!x), next: res.data.length === 50 ? String(page + 1) : null };
+  }
+
+  /** Parse one /inventory/skus response; incoming/ETA fields vary by version, read them tolerantly. */
+  private stockLevel(sku: string, title: string | null, inv: any): StockLevel {
+    const t = inv?.totals ?? {};
+    const num = (v: unknown) => (v === null || v === undefined || !Number.isFinite(Number(v)) ? null : Number(v));
+    const etaRaw = inv?.eta ?? inv?.expectedAt ?? inv?.expectedArrival ?? inv?.nextArrivalAt ?? t.eta ?? null;
+    const eta = typeof etaRaw === 'string' && !Number.isNaN(Date.parse(etaRaw)) ? new Date(etaRaw).toISOString().slice(0, 10) : null;
+    return {
+      sku,
+      title,
+      available: num(t.available),
+      onHand: num(t.onHand),
+      incoming: num(t.incoming ?? inv?.incoming),
+      eta,
+    };
+  }
+
+  /**
+   * Live stock for the AI tool: exact SKU first, else search published
+   * products by name and read each variant's current inventory. Read-only;
+   * a miss returns [] so the AI can say so honestly instead of guessing.
+   */
+  async stock(query: string): Promise<StockLevel[]> {
+    const q = query.trim().slice(0, 120);
+    if (!q) return [];
+    try {
+      const inv = await this.call('GET', `/inventory/skus/${encodeURIComponent(q)}`);
+      return [this.stockLevel(inv.sku ?? q, null, inv)];
+    } catch (e) {
+      if (!(e instanceof CommerceError && e.status === 404)) throw e;
+    }
+    const page = await this.call<{ data: any[] }>('GET', `/products?q=${encodeURIComponent(q)}&status=published&pageSize=5`);
+    const out: StockLevel[] = [];
+    for (const prod of page.data.slice(0, 3)) {
+      let snap: any;
+      try {
+        snap = await this.call('GET', `/products/${prod.id}/published`);
+      } catch (e) {
+        if (e instanceof CommerceError && e.status === 404) continue;
+        throw e;
+      }
+      for (const v of (snap.variants ?? []).slice(0, 10)) {
+        if (!v.sku) continue;
+        const opts = Object.values(v.optionValues ?? {}).join(' / ');
+        const title = [snap.name ?? prod.name, v.title ?? opts].filter(Boolean).join(' — ');
+        try {
+          out.push(this.stockLevel(v.sku, title || null, await this.call('GET', `/inventory/skus/${encodeURIComponent(v.sku)}`)));
+        } catch (e) {
+          if (!(e instanceof CommerceError && e.status === 404)) throw e;
+          out.push({ sku: v.sku, title: title || null, available: null, onHand: null, incoming: null, eta: null });
+        }
+        if (out.length >= 10) return out;
+      }
+    }
+    return out;
   }
 
   /** Creates (or reuses) a CatalogHound webhook subscription; its signing secret is kept with our credentials. */

@@ -49,7 +49,11 @@ function chFetch(url: string, init: RequestInit): Response | null {
     const o = state.orders.find((x) => x.id === p.split('/')[2]);
     return o ? json(o) : json({ error: { code: 'not_found' } }, 404);
   }
-  if (p === '/products') return json({ data: [{ id: 'P1', name: 'Rain Jacket', status: 'published', prices: [{ variantId: 'V1', sku: 'JK-M', currency: 'EUR', amount: '89.90' }] }], page: 1, pageSize: 50, total: 1 });
+  if (p === '/products') {
+    const q = (u.searchParams.get('q') ?? '').toLowerCase();
+    const rows = !q || 'rain jacket'.includes(q) ? [{ id: 'P1', name: 'Rain Jacket', status: 'published', prices: [{ variantId: 'V1', sku: 'JK-M', currency: 'EUR', amount: '89.90' }] }] : [];
+    return json({ data: rows, page: 1, pageSize: 50, total: rows.length });
+  }
   if (p === '/products/P1/published') {
     return json({
       id: 'P1',
@@ -61,7 +65,7 @@ function chFetch(url: string, init: RequestInit): Response | null {
       variants: [{ id: 'V1', sku: 'JK-M', title: null, optionValues: { Size: 'M' } }],
     });
   }
-  if (p === '/inventory/skus/JK-M') return json({ sku: 'JK-M', totals: { available: 7, onHand: 8 } });
+  if (p === '/inventory/skus/JK-M') return json({ sku: 'JK-M', totals: { available: 7, onHand: 8, incoming: 20 }, eta: '2027-01-15T00:00:00Z' });
   if (p === '/webhook-subscriptions' && init.method === 'GET') return json(state.subs);
   if (p === '/webhook-subscriptions' && init.method === 'POST') {
     const body = JSON.parse(String(init.body));
@@ -158,5 +162,18 @@ describe('CatalogHound integration', () => {
     assert.equal(p.status, 200);
     const jobs = (await c.get('/v1/jobs?type=commerce.sync_products&status=queued')).body;
     assert.equal(jobs.total, 1, 'product change queues a knowledge refresh');
+  });
+
+  it('live stock: by SKU, by product name, and an honest miss', async () => {
+    const { CatalogHoundConnector } = await import('../src/commerce/cataloghound.js');
+    const conn = new CatalogHoundConnector(CH, { apiToken: 'chk_good' }, async (url, init) => chFetch(url, init) ?? new Response('nope', { status: 404 }));
+    const bySku = await conn.stock('JK-M');
+    assert.deepEqual(bySku, [{ sku: 'JK-M', title: null, available: 7, onHand: 8, incoming: 20, eta: '2027-01-15' }]);
+    const byName = await conn.stock('Rain Jacket');
+    assert.equal(byName.length, 1);
+    assert.equal(byName[0]!.sku, 'JK-M');
+    assert.match(byName[0]!.title!, /Rain Jacket/);
+    assert.equal(byName[0]!.available, 7);
+    assert.deepEqual(await conn.stock('NOPE-404'), []);
   });
 });

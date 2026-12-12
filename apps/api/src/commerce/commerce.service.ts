@@ -12,7 +12,7 @@ import { parseJson } from '../common/json.js';
 import { maskSecret, SecretBox } from '../common/secrets.js';
 import { normaliseEmail } from '../customers/customers.service.js';
 import { JobsService, PermanentJobError } from '../jobs/jobs.js';
-import { CommerceError, makeConnector, type Connector, type NormalizedOrder, type NormalizedProduct } from './connectors.js';
+import { CommerceError, makeConnector, type Connector, type NormalizedOrder, type NormalizedProduct, type StockLevel } from './connectors.js';
 import { orderView, type OrderView } from './order-view.js';
 
 /** Product sync hands products to the knowledge base (registered by KnowledgeService). */
@@ -347,6 +347,42 @@ export class CommerceService {
   }
 
   // ---------- reading (sidebar and AI tools) ----------
+  /** True when the store has a connection that can answer live stock (CatalogHound). */
+  async hasLiveStock(storeId: string): Promise<boolean> {
+    const c = await this.db
+      .selectFrom('commerce_connections')
+      .select('id')
+      .where('store_id', '=', storeId)
+      .where('status', '=', 'active')
+      .where('platform', '=', 'cataloghound')
+      .executeTakeFirst();
+    return !!c;
+  }
+
+  /**
+   * Live stock via the store's CatalogHound connection (reuses its chk_
+   * token). null = no such connection; [] = connected but nothing matched.
+   * Throws on connection failure so callers can degrade honestly.
+   */
+  async liveStock(storeId: string, query: string): Promise<StockLevel[] | null> {
+    const conns = await this.db
+      .selectFrom('commerce_connections')
+      .selectAll()
+      .where('store_id', '=', storeId)
+      .where('status', '=', 'active')
+      .where('platform', '=', 'cataloghound')
+      .execute();
+    let connected = false;
+    for (const c of conns) {
+      const conn = this.connector(c);
+      if (!conn.stock) continue;
+      connected = true;
+      const rows = await conn.stock(query);
+      if (rows.length) return rows;
+    }
+    return connected ? [] : null;
+  }
+
   async ordersForCustomer(customerId: string, limit = 10): Promise<OrderView[]> {
     const rows = await this.db.selectFrom('order_snapshots').selectAll().where('customer_id', '=', customerId).orderBy('placed_at', 'desc').limit(limit).execute();
     return rows.map(orderView);

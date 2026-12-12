@@ -96,7 +96,7 @@ docker compose up -d
 
 - **Shopify** — 自定义应用 access token，或 Client ID + Client secret 自动换取续期。需要 `read_orders`；缺 `read_customers` 时订单仍同步（按邮箱匹配顾客）并显示黄色警告。
 - **WooCommerce** — REST API 的 consumer key/secret。
-- **CatalogHound** — 最小权限 API 令牌；商品与库存进入知识库和 AI 上下文。
+- **CatalogHound** — 最小权限 API 令牌；商品进入知识库，顾客问库存/到货时 AI 通过 CatalogHound **实时查库存与预计到货**（带引用、不猜测；未连接时诚实降级）。
 
 ### 网站 widget
 
@@ -105,6 +105,8 @@ docker compose up -d
 ```html
 <script src="https://your-chathound.example.com/widget/widget.js" data-channel="wg_..." async></script>
 ```
+
+渠道页有一键安装页签：**Shopify**（Custom liquid / 应用嵌入代码段，无需装应用）和 **WooCommerce**（单文件插件在 [`integrations/woocommerce/`](integrations/woocommerce/)——上传、启用，在 设置 → ChatHound 粘贴 ChatHound 地址与渠道 key）。
 
 ## 升级与备份
 

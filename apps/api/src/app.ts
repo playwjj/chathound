@@ -7,6 +7,7 @@ import cookieParser from 'cookie-parser';
 import express from 'express';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { createGzip } from 'node:zlib';
 import { AppModule } from './app.module.js';
 import { AuthService } from './auth/auth.service.js';
 import { ErrorFilter } from './common/errors.js';
@@ -26,6 +27,54 @@ function bodyParserErrors(err: unknown, _req: express.Request, res: express.Resp
     return;
   }
   next(err);
+}
+
+const COMPRESSIBLE = /^(text\/|application\/(json|javascript|xml)|image\/svg)/;
+
+/** gzip for text responses (console assets, API JSON); SSE and already-encoded bodies pass through. */
+function compression(req: express.Request, res: express.Response, next: express.NextFunction) {
+  if (!/\bgzip\b/.test(req.headers['accept-encoding'] ?? '')) return next();
+  const write = res.write.bind(res);
+  const end = res.end.bind(res);
+  let gz: ReturnType<typeof createGzip> | null = null;
+  let decided = false;
+  const decide = () => {
+    if (decided) return gz;
+    decided = true;
+    const type = String(res.getHeader('content-type') ?? '');
+    if (res.headersSent || res.statusCode !== 200 || res.getHeader('content-encoding') || type.startsWith('text/event-stream') || !COMPRESSIBLE.test(type)) return null;
+    res.setHeader('Content-Encoding', 'gzip');
+    res.removeHeader('Content-Length');
+    res.setHeader('Vary', 'Accept-Encoding');
+    gz = createGzip();
+    gz.on('data', (chunk: Buffer) => write(chunk));
+    gz.on('end', () => end());
+    return gz;
+  };
+  res.write = ((chunk: any, ...args: any[]) => {
+    const stream = decide();
+    if (!stream) return (write as any)(chunk, ...args);
+    stream.write(chunk);
+    const cb = args.find((a) => typeof a === 'function');
+    if (cb) cb();
+    return true;
+  }) as typeof res.write;
+  res.end = ((chunk: any, ...args: any[]) => {
+    const stream = decide();
+    if (!stream) return (end as any)(chunk, ...args);
+    if (chunk && typeof chunk !== 'function') stream.write(chunk);
+    stream.end();
+    const cb = [chunk, ...args].find((a) => typeof a === 'function');
+    if (cb) res.once('finish', cb);
+    return res;
+  }) as typeof res.end;
+  next();
+}
+
+/** Hashed build assets never change; everything else (index.html, favicon) revalidates quickly. */
+function staticHeaders(res: express.Response, path: string) {
+  if (/-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(path)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+  else if (path.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
 }
 
 /** /v1/docs and /v1/openapi.json need a session or token unless API_DOCS_PUBLIC=true. */
@@ -52,6 +101,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
   app.set('trust proxy', cfg.trustProxy);
   app.disable('x-powered-by');
   app.use(securityHeaders);
+  app.use(compression);
   // Widget API: called from store pages on other origins (allowed origins are checked per channel).
   app.use('/v1/widget', (req: express.Request, res: express.Response, next: express.NextFunction) => {
     const origin = req.headers.origin;
@@ -100,14 +150,15 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
       res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
       next();
     });
-    app.use('/widget', express.static(widgetDir, { maxAge: '10m' }));
+    app.use('/widget', express.static(widgetDir, { maxAge: '10m', setHeaders: staticHeaders }));
   }
   // Agent console SPA.
   const webDir = resolve(cfg.webDir);
   if (existsSync(resolve(webDir, 'index.html'))) {
-    app.use(express.static(webDir, { index: false, maxAge: '1h' }));
+    app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: staticHeaders }));
     app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
       if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz' || req.path === '/readyz' || req.path === '/metrics') return next();
+      res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(resolve(webDir, 'index.html'));
     });
   }

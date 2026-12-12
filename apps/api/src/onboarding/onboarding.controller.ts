@@ -26,11 +26,24 @@ export class OnboardingController {
   async status(@CurrentActor() actor: Actor, @Query() q: OnboardingQuery) {
     const storeId = q.storeId ?? null;
     if (storeId) this.access.assertStore(actor, storeId);
+    // No store picked: count across every store the actor can see (all of them for admins).
+    const storeIds = storeId ? [storeId] : (actor.storeIds ?? undefined);
     const count = async (table: 'channels' | 'commerce_connections' | 'kb_articles' | 'conversations' | 'automation_rules', extra?: (qb: any) => any) => {
-      if (!storeId) return 0;
-      let qb: any = this.db.selectFrom(table).select((eb: any) => eb.fn.countAll().as('n')).where('store_id', '=', storeId);
+      if (storeIds && storeIds.length === 0) return 0;
+      let qb: any = this.db.selectFrom(table).select((eb: any) => eb.fn.countAll().as('n'));
+      if (storeIds) qb = qb.where('store_id', 'in', storeIds);
       if (extra) qb = extra(qb);
       return Number((await qb.executeTakeFirst())?.n ?? 0);
+    };
+    const aiConfigured = async () => {
+      const ids =
+        storeIds ??
+        (await this.db.selectFrom('stores').select('id').execute()).map((r) => r.id);
+      for (const id of ids) {
+        const cfg = await this.ai.config(id).catch(() => null);
+        if (cfg?.main) return cfg;
+      }
+      return null;
     };
     const [stores, channels, widgetConvs, connections, articles, agents, macros, rules, ai] = await Promise.all([
       this.db.selectFrom('stores').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow(),
@@ -42,11 +55,11 @@ export class OnboardingController {
       this.db
         .selectFrom('macros')
         .select((eb) => eb.fn.countAll<number>().as('n'))
-        .where((eb) => (storeId ? eb.or([eb('store_id', '=', storeId), eb('store_id', 'is', null)]) : eb('store_id', 'is', null)))
+        .where((eb) => (storeIds ? eb.or([eb('store_id', 'in', storeIds), eb('store_id', 'is', null)]) : eb('store_id', 'is', null)))
         .executeTakeFirstOrThrow()
         .then((r) => Number(r.n)),
       count('automation_rules'),
-      storeId ? this.ai.config(storeId).catch(() => null) : null,
+      aiConfigured(),
     ]);
     const steps = [
       { key: 'store', done: Number(stores.n) > 0, path: '/settings/stores' },

@@ -13,7 +13,12 @@ class ConnectionDto {
   @ApiProperty({ enum: PLATFORMS }) @IsIn(PLATFORMS) platform: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) name?: string;
   @ApiProperty({ description: 'Shopify: your-store.myshopify.com; WooCommerce: https://shop.example.com' }) @IsString() @MaxLength(500) baseUrl: string;
-  @ApiProperty({ description: 'Shopify: accessToken, webhookSecret (app API secret). WooCommerce: consumerKey, consumerSecret' }) @IsObject() credentials: Record<string, string>;
+  @ApiProperty({
+    description:
+      'Shopify: accessToken + webhookSecret (app API secret), or clientId + clientSecret (app client credentials; access tokens are fetched and renewed automatically) + webhookSecret. WooCommerce: consumerKey, consumerSecret',
+  })
+  @IsObject()
+  credentials: Record<string, string>;
 }
 class UpdateConnectionDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) name?: string;

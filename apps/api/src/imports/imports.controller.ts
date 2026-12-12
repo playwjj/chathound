@@ -1,6 +1,6 @@
 import { Body, Controller, Get, Param, Post, Query, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
+import { ApiBody, ApiConsumes, ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { IsBoolean, IsIn, IsOptional, IsString, MaxLength } from 'class-validator';
 import { diskStorage } from 'multer';
@@ -81,6 +81,21 @@ export class ImportsController {
   }
 
   @Post()
+  @ApiConsumes('multipart/form-data')
+  @ApiBody({
+    schema: {
+      type: 'object',
+      required: ['channelId', 'format', 'file'],
+      properties: {
+        channelId: { type: 'string', description: 'Channel the conversations belong to (usually the email channel)' },
+        format: { type: 'string', enum: [...IMPORT_FORMATS] },
+        ourAddresses: { type: 'string', description: 'MBOX: comma-separated addresses that are yours (replies); the channel address is included' },
+        tag: { type: 'string', default: 'imported' },
+        attachments: { type: 'boolean', default: true },
+        file: { type: 'string', format: 'binary', description: 'The MBOX / CSV / JSON export file' },
+      },
+    },
+  })
   @UseInterceptors(FileInterceptor('file', { storage: diskStorage({ destination: tmpdir() }), limits: { fileSize: 8 * 1024 * 1024 * 1024 } }))
   async start(@CurrentActor() actor: Actor, @Body() dto: ImportDto, @UploadedFile() file: { originalname: string; path: string } | undefined) {
     if (!file) throw invalid('No file uploaded (multipart field "file")');

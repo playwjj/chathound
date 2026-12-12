@@ -131,10 +131,23 @@ async function load(reset = true) {
   } finally {
     loading.value = false;
   }
-  counts.value = await api.get('/conversations/counts', { storeId: session.storeId });
-  topTags.value = await api.get('/conversations/tags', { storeId: session.storeId });
-  teams.value = await api.get<Team[]>('/teams').catch(() => []);
-  void loadViews();
+  if (reset) void refreshSidebar();
+}
+
+/** Folder counts and tags on every reload; teams and view counts at most every 15 s (they cost a query each). */
+let sidebarAt = 0;
+async function refreshSidebar() {
+  const slow = Date.now() - sidebarAt > 15_000;
+  if (slow) sidebarAt = Date.now();
+  const [c, tags, tm] = await Promise.all([
+    api.get<typeof counts.value>('/conversations/counts', { storeId: session.storeId }).catch(() => counts.value),
+    api.get<typeof topTags.value>('/conversations/tags', { storeId: session.storeId }).catch(() => topTags.value),
+    slow ? api.get<Team[]>('/teams').catch(() => teams.value) : teams.value,
+    slow ? loadViews() : null,
+  ]);
+  counts.value = c;
+  topTags.value = tags;
+  teams.value = tm;
 }
 
 // ---- multi-select and bulk actions

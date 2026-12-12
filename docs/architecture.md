@@ -209,6 +209,14 @@ scrape_configs:
 
 `SECRET_KEY` 只用于加密存储的凭据（模型 key、店铺连接凭据、邮箱密码、webhook 签名密钥、两步验证密钥），登录会话不受影响。更换步骤：停服务 → `.env` 改为新 key → `docker compose run --rm -e OLD_SECRET_KEY='<旧 key>' api node dist/cli.js rotate-secret-key`（可先加 `--dry-run`）→ 启动。在一个事务内完成；有任何值新旧 key 都打不开就整体不改；中断后可重跑（已是新 key 的会跳过）。
 
+## 大数据量性能（v1.8）
+
+`apps/api/test/bench.ts` 生成 N 个会话（每个 6 条消息）到独立库并测常用接口：`npx tsc -p tsconfig.json && BENCH_CONVERSATIONS=50000 node dist-test/test/bench.js`。5 万会话 / 30 万消息时发现并修复：
+- 搜索：消息全文匹配原本作为大 OR 里的子查询逐行执行（>5 分钟），改为先用独立、有上限的查询求出匹配的会话与顾客 id；用户输入转为安全的布尔全文查询（含 `@` 的邮箱曾导致 500）；含中日韩文字时改用文本匹配（默认分词器不切分中文）。
+- 列表：计数不再连接顾客/渠道/成员/团队表；最新消息预览只查本页会话；新增 `(store_id, last_message_at)`、`(customer_id, last_message_at)`、`messages(created_at, direction, kind)` 索引。
+- 侧栏计数并发查询；控制台「加载更多」不再刷新侧栏，团队与视图计数最多 15 秒刷新一次。
+- 团队报表的首次回复统计改为基于筛选后会话的关联查询，不再拼接大 id 列表。
+
 ## 运维
 
 - 每小时清理：完成超过 30 天的后台任务与日志、过期会话与登录挑战、限流计数、上传后 24 小时未发送的附件。会话、消息、顾客、AiRun、审计日志不清理。

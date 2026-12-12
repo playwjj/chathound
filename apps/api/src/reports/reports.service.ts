@@ -33,16 +33,19 @@ export class ReportsService {
     const convs = await convQ.execute();
 
     // First outbound message per conversation decides who answered first (agent or AI).
-    const ids = convs.map((c) => c.id);
-    const firstReplies = ids.length
+    // Joined from the same filtered conversations (no id list); the MIN uses the (conversation_id, created_at) index.
+    const firstReplies = convs.length
       ? (
           await sql<{ conversation_id: string; sender_type: string }>`
-            SELECT m.conversation_id, m.sender_type FROM messages m
-            JOIN (SELECT conversation_id, MIN(created_at) AS t FROM messages
-                  WHERE direction = 'out' AND kind = 'message' AND sender_type <> 'system' AND conversation_id IN (${sql.join(ids)})
-                  GROUP BY conversation_id) f
-              ON f.conversation_id = m.conversation_id AND f.t = m.created_at
-            WHERE m.direction = 'out' AND m.kind = 'message'`.execute(this.db)
+            SELECT m.conversation_id, m.sender_type FROM conversations c
+            JOIN messages m ON m.conversation_id = c.id
+            WHERE c.created_at >= ${q.from} AND c.created_at < ${q.to}
+              ${q.storeId ? sql`AND c.store_id = ${q.storeId}` : sql``}
+              ${q.storeIds ? sql`AND c.store_id IN (${sql.join(q.storeIds.length ? q.storeIds : ['-'])})` : sql``}
+              ${q.teamId ? sql`AND c.team_id = ${q.teamId}` : sql``}
+              AND m.direction = 'out' AND m.kind = 'message' AND m.sender_type <> 'system'
+              AND m.created_at = (SELECT MIN(m2.created_at) FROM messages m2
+                                  WHERE m2.conversation_id = c.id AND m2.direction = 'out' AND m2.kind = 'message' AND m2.sender_type <> 'system')`.execute(this.db)
         ).rows
       : [];
     const firstBy = new Map(firstReplies.map((r) => [r.conversation_id, r.sender_type]));

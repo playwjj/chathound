@@ -11,6 +11,8 @@ export async function adminApi(): Promise<APIRequestContext> {
   if ((await r.json()).mustChangePassword) {
     await api.put('/v1/auth/password', { data: { currentPassword: ADMIN.password, newPassword: ADMIN.password } });
   }
+  // The first-run setup wizard auto-opens until completed; e2e seeds its own data.
+  await api.post('/v1/onboarding/wizard-complete', { data: { skipped: ['commerce', 'email', 'ai', 'knowledge'] } });
   return api;
 }
 

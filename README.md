@@ -22,6 +22,8 @@ Unified inbox (email + website widget), order context beside every conversation,
 | **Reports** | **Knowledge base** |
 | ![Reports](docs/assets/screenshot-reports.png) | ![Knowledge base](docs/assets/screenshot-knowledge.png) |
 
+**Live demo (read-only):** [https://3051-agqxkyrqos36ylvwptoptfgzqe.instabox.tech](https://3051-agqxkyrqos36ylvwptoptfgzqe.instabox.tech) — sign in as `demo` / `demo1234` and look around; changes are disabled. Run your own demo the same way with `DEMO_MODE=1`.
+
 ## Why ChatHound
 
 Helpdesk SaaS charges per AI resolution and keeps your customer data on their cloud. ChatHound is the self-hosted alternative built for stores:

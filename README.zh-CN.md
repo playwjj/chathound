@@ -22,6 +22,8 @@
 | **报表** | **知识库** |
 | ![报表](docs/assets/screenshot-reports.png) | ![知识库](docs/assets/screenshot-knowledge.png) |
 
+**在线演示（只读）：** [https://3051-agqxkyrqos36ylvwptoptfgzqe.instabox.tech](https://3051-agqxkyrqos36ylvwptoptfgzqe.instabox.tech) —— 用 `demo` / `demo1234` 登录随便看，修改已禁用。自己部署演示站同样只需 `DEMO_MODE=1`。
+
 ## 为什么做
 
 客服 SaaS 的 AI 按「解决量」收费，顾客数据全在厂商云上。ChatHound 是为店铺做的自托管替代：

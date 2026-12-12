@@ -36,6 +36,14 @@ export interface AppConfig {
    * in-process fakes. Never set in production.
    */
   fakeExternal: boolean;
+  /**
+   * Read-only demo instance (DEMO_MODE=1): write requests are refused, AI
+   * auto-replies never send, and the login page shows the demo account.
+   * The demo account is (re)created at boot with DEMO_USERNAME/DEMO_PASSWORD.
+   */
+  demoMode: boolean;
+  demoUsername: string;
+  demoPassword: string;
 }
 
 function env(name: string, fallback?: string): string {
@@ -127,6 +135,9 @@ export function loadConfig(): AppConfig {
     apiDocsPublic: env('API_DOCS_PUBLIC', 'false') === 'true',
     bootstrapAdmin: adminPass ? { username: adminUser, password: adminPass } : null,
     fakeExternal: process.env.CHATHOUND_FAKE_EXTERNAL === '1',
+    demoMode: process.env.DEMO_MODE === '1',
+    demoUsername: process.env.DEMO_USERNAME || 'demo',
+    demoPassword: process.env.DEMO_PASSWORD || 'demo1234',
   };
 }
 

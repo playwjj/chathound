@@ -11,6 +11,7 @@ import { AiSettingsService } from './ai-settings.service.js';
 import { AiService, REWRITE_STYLES, type RewriteStyle } from './ai.service.js';
 import { AiRunsService } from './runs.service.js';
 import { AccessService } from '../auth/access.service.js';
+import { INTENTS, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 
 class EndpointDto {
   @ApiPropertyOptional({ enum: ['openai', 'anthropic'], description: 'openai = OpenAI-compatible API (default); anthropic = native Claude Messages API' }) @IsOptional() @IsIn(['openai', 'anthropic']) kind?: 'openai' | 'anthropic';
@@ -92,6 +93,38 @@ export class AiController {
   updateSettings(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: AiSettingsDto) {
     this.access.assertStore(actor, id);
     return this.settings.update(actor, id, dto);
+  }
+
+  /**
+   * AI trust centre: the three guardrail tiers in plain terms, the current
+   * switches, and what the AI actually did in the last 30 days.
+   */
+  @Get('stores/:id/ai-trust')
+  @RequirePermissions('ai.manage')
+  async trust(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    this.access.assertStore(actor, id);
+    const s = await this.settings.view(id);
+    const tiers = (['A', 'B', 'C'] as const).map((tier) => ({
+      tier,
+      intents: Object.entries(INTENTS)
+        .filter(([, v]) => v.tier === tier)
+        .map(([name, v]) => ({ name, description: v.description, disabled: tier === 'A' && s.disabledIntents.includes(name) })),
+    }));
+    return {
+      tiers,
+      tierAIntents: TIER_A_INTENTS,
+      minConfidenceFloor: MIN_CONFIDENCE,
+      settings: {
+        enabled: s.enabled,
+        autoReply: s.autoReply,
+        drafts: s.drafts,
+        minConfidence: s.minConfidence,
+        shareOrderData: s.shareOrderData,
+        monthlyBudget: s.monthlyBudget,
+        spentThisMonth: s.spentThisMonth,
+      },
+      stats: await this.runs.trustStats(id),
+    };
   }
 
   /** Sends a minimal request to verify base URL, key and model. */

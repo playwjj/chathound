@@ -128,14 +128,14 @@ describe('history import', () => {
     const list = (await c.get(`/v1/conversations?storeId=${storeId}&q=Sizing`)).body;
     const dee = (await c.get(`/v1/conversations/${list.data[0].id}`)).body;
     assert.equal(dee.status, 'open');
-    assert.deepEqual(dee.tags.sort(), ['imported']);
+    assert.deepEqual(dee.tags.sort(), ['imported', 'sizing', 'vip']); // source tags are kept
     const msgs = (await c.get(`/v1/conversations/${dee.id}/messages`)).body;
     assert.equal(msgs[1].text, 'Yes, M fits "most" people at 1,70m.');
     const again = await upload('csv', 'helpscout.csv', csv);
     assert.deepEqual([again.stats.imported, again.stats.skipped], [0, 3]);
     const bad = await upload('csv', 'bad.csv', 'id,text\n1,hello');
     assert.equal(bad.status, 'failed');
-    assert.match(bad.error, /missing the column "conversation_id"/);
+    assert.match(bad.error, /missing the column "created_at"/); // id/text are recognised aliases now
   });
 
   it('JSON and NDJSON conversations', async () => {
@@ -154,5 +154,105 @@ describe('history import', () => {
     const bad = await upload('json', 'bad.json', '{"conversations":[{"id":"Z","messages":[{"createdAt":"nope","direction":"in","body":"x"}]}]}');
     assert.equal(bad.status, 'failed');
     assert.match(bad.error, /invalid date/);
+  });
+
+  it('Help Scout: report CSV (metadata) and Inbox API JSON (threads, notes, attachments)', async () => {
+    const csv = [
+      'ID,Conversation #,Subject,Status,Created on,Customer name,Customer email address,Assignee,Tags',
+      '9001,101,Where is my parcel,closed,"Jan 10, 2025 9:15 AM",Hal,hal@example.com,Eve,shipping;vip',
+      '9002,102,Change my address,active,"Jan 11, 2025 10:00 AM",Ida,ida@example.com,,address',
+    ].join('\n');
+    const run = await upload('csv', 'helpscout-report.csv', csv, { tag: 'helpscout' });
+    assert.equal(run.status, 'done', JSON.stringify(run));
+    assert.deepEqual([run.stats.imported, run.stats.conversations], [2, 2]);
+    const hal = (await c.get(`/v1/conversations?storeId=${storeId}&q=hal@example.com`)).body.data[0];
+    const halConv = (await c.get(`/v1/conversations/${hal.id}`)).body;
+    assert.equal(halConv.status, 'resolved'); // closed → resolved
+    assert.deepEqual(halConv.tags.sort(), ['helpscout', 'shipping', 'vip']);
+    const halMsgs = (await c.get(`/v1/conversations/${hal.id}/messages`)).body;
+    assert.equal(halMsgs[0].text, 'Where is my parcel'); // no bodies in the report export: subject kept
+
+    const json = JSON.stringify({
+      _embedded: {
+        conversations: [
+          {
+            id: 7001,
+            number: 55,
+            subject: 'Cracked mug',
+            status: 'closed',
+            createdAt: '2025-02-01T08:00:00Z',
+            primaryCustomer: { email: 'jay@example.com', first: 'Jay', last: 'Kay' },
+            tags: [{ tag: 'damage' }],
+            _embedded: {
+              threads: [
+                { id: 1, type: 'customer', body: '<p>My mug arrived <b>cracked</b>.</p>', createdAt: '2025-02-01T08:00:00Z', createdBy: { email: 'jay@example.com' }, attachments: [{ filename: 'photo.jpg', mimeType: 'image/jpeg' }] },
+                { id: 2, type: 'note', body: '<p>Check warehouse stock.</p>', createdAt: '2025-02-01T08:30:00Z', createdBy: { first: 'Eve', last: 'Agent' } },
+                { id: 3, type: 'message', body: '<p>Replacement sent.</p>', createdAt: '2025-02-01T09:00:00Z', createdBy: { first: 'Eve', last: 'Agent' } },
+                { id: 4, type: 'lineitem', body: 'Status changed', createdAt: '2025-02-01T09:01:00Z' },
+              ],
+            },
+          },
+        ],
+      },
+    });
+    const run2 = await upload('json', 'helpscout-api.json', json, { tag: 'helpscout' });
+    assert.equal(run2.status, 'done', JSON.stringify(run2));
+    assert.deepEqual([run2.stats.imported, run2.stats.conversations], [3, 1]); // line item skipped
+    const jay = (await c.get(`/v1/conversations?storeId=${storeId}&q=jay@example.com`)).body.data[0];
+    const jayConv = (await c.get(`/v1/conversations/${jay.id}`)).body;
+    assert.equal(jayConv.customer.name, 'Jay Kay');
+    assert.deepEqual(jayConv.tags.sort(), ['damage', 'helpscout']);
+    const msgs = (await c.get(`/v1/conversations/${jay.id}/messages`)).body;
+    assert.deepEqual(msgs.map((m: any) => m.direction), ['in', 'out', 'out']);
+    assert.match(msgs[0].text, /cracked/);
+    assert.match(msgs[0].text, /Attachments in the original system: photo\.jpg/);
+    assert.match(msgs[1].text, /^\[Internal note\]/);
+    assert.equal(msgs[2].senderName, 'Eve Agent');
+    const again = await upload('json', 'helpscout-api.json', json, { tag: 'helpscout' });
+    assert.deepEqual([again.stats.imported, again.stats.skipped], [0, 3]);
+  });
+
+  it('Gorgias: analytics CSV (message text) and API JSON (from_agent, internal notes)', async () => {
+    const csv = [
+      'Ticket ID,Subject,Creation date,Customer email,Customer name,Assignee name,Tags,Message text',
+      '555,Refund for order 9,2025-03-01 10:00:00,kim@example.com,Kim,Leo,refund,"I want my money back, please"',
+    ].join('\n');
+    const run = await upload('csv', 'gorgias-analytics.csv', csv, { tag: 'gorgias' });
+    assert.equal(run.status, 'done', JSON.stringify(run));
+    const kim = (await c.get(`/v1/conversations?storeId=${storeId}&q=kim@example.com`)).body.data[0];
+    const kimMsgs = (await c.get(`/v1/conversations/${kim.id}/messages`)).body;
+    assert.equal(kimMsgs[0].text, 'I want my money back, please');
+    assert.equal(kimMsgs[0].direction, 'in');
+
+    const json = JSON.stringify({
+      data: [
+        {
+          id: 888,
+          subject: 'Wrong size',
+          status: 'closed',
+          created_datetime: '2025-03-05T12:00:00Z',
+          customer: { email: 'lou@example.com', name: 'Lou' },
+          tags: [{ name: 'exchange' }],
+          messages: [
+            { id: 10, from_agent: false, is_internal_note: false, body_text: 'Size M is too small.', created_datetime: '2025-03-05T12:00:00Z', sender: { name: 'Lou', email: 'lou@example.com' }, attachments: [{ name: 'label.pdf', url: 'https://example.invalid/label.pdf' }] },
+            { id: 11, from_agent: true, is_internal_note: true, body_text: 'Offer L.', created_datetime: '2025-03-05T12:10:00Z', sender: { name: 'Leo' } },
+            { id: 12, from_agent: true, is_internal_note: false, body_text: 'We will send L.', body_html: '<p>We will send L.</p>', created_datetime: '2025-03-05T12:20:00Z', sender: { name: 'Leo' } },
+          ],
+        },
+      ],
+    });
+    const run2 = await upload('json', 'gorgias-api.json', json, { tag: 'gorgias' });
+    assert.equal(run2.status, 'done', JSON.stringify(run2));
+    assert.deepEqual([run2.stats.imported, run2.stats.conversations], [3, 1]);
+    const lou = (await c.get(`/v1/conversations?storeId=${storeId}&q=lou@example.com`)).body.data[0];
+    const louConv = (await c.get(`/v1/conversations/${lou.id}`)).body;
+    assert.equal(louConv.status, 'resolved');
+    assert.deepEqual(louConv.tags.sort(), ['exchange', 'gorgias']);
+    const msgs = (await c.get(`/v1/conversations/${lou.id}/messages`)).body;
+    assert.deepEqual(msgs.map((m: any) => m.direction), ['in', 'out', 'out']);
+    assert.match(msgs[0].text, /Attachments in the original system: label\.pdf/);
+    assert.match(msgs[1].text, /^\[Internal note\] Offer L\./);
+    assert.equal(msgs[2].senderName, 'Leo');
+    assert.equal(new Date(msgs[0].createdAt).toISOString(), '2025-03-05T12:00:00.000Z');
   });
 });

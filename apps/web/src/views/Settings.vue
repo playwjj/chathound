@@ -13,6 +13,7 @@ const tabs = computed(() =>
     { key: 'commerce', label: t('Store connections'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/CommerceTab.vue')) },
     { key: 'import', label: t('Import history'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/ImportTab.vue')) },
     { key: 'ai', label: t('AI'), perm: 'ai.manage', comp: defineAsyncComponent(() => import('./settings/AiTab.vue')) },
+    { key: 'trust', label: t('AI trust centre'), perm: 'ai.manage', comp: defineAsyncComponent(() => import('./settings/TrustTab.vue')) },
     { key: 'automation', label: t('Automation'), perm: 'automation.manage', comp: defineAsyncComponent(() => import('./settings/AutomationTab.vue')) },
     { key: 'macros', label: t('Canned responses'), perm: 'inbox.read', comp: defineAsyncComponent(() => import('./settings/MacrosTab.vue')) },
     { key: 'webhooks', label: t('Webhooks'), perm: 'webhooks.manage', comp: defineAsyncComponent(() => import('./settings/WebhooksTab.vue')) },

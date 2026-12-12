@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { api, errorText } from '../api';
 import { loadSession } from '../session';
@@ -13,6 +13,20 @@ const error = ref('');
 const busy = ref(false);
 const challenge = ref('');
 const code = ref('');
+const demo = ref<{ username: string; password: string } | null>(null);
+
+onMounted(async () => {
+  try {
+    const r = await api.get('/demo-info');
+    if (r.demoMode) {
+      demo.value = { username: r.username, password: r.password };
+      username.value = r.username;
+      password.value = r.password;
+    }
+  } catch {
+    /* not a demo instance */
+  }
+});
 
 async function submit() {
   busy.value = true;
@@ -44,6 +58,7 @@ async function submit() {
     <form class="card box" @submit.prevent="submit">
       <div class="brand"><img class="logo" src="/logo-mark.png" alt="" /> ChatHound</div>
       <p class="muted">{{ t('Sign in to your helpdesk') }}</p>
+      <el-alert v-if="demo" type="info" :closable="false" show-icon :title="t('Read-only demo')" :description="`${t('Demo account')}: ${demo.username} / ${demo.password} — ${t('look around freely; changes are disabled.')}`" />
       <template v-if="!challenge">
         <el-input v-model="username" :placeholder="t('Username')" autocomplete="username" size="large" />
         <el-input v-model="password" type="password" show-password :placeholder="t('Password')" autocomplete="current-password" size="large" />

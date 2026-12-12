@@ -25,7 +25,8 @@ import { NotificationsController } from './notifications/notifications.controlle
 import { SearchController } from './search/search.controller.js';
 import { OnboardingController } from './onboarding/onboarding.controller.js';
 import { Public, RequirePermissions } from './auth/decorators.js';
-import { validatePasswordStrength } from './auth/password.js';
+import { hashPassword, validatePasswordStrength } from './auth/password.js';
+import { DemoGuard } from './common/demo.guard.js';
 import { ApiError, notFound } from './common/errors.js';
 import { PageQuery } from './common/pagination.js';
 import { APP_CONFIG, secretKeyWarning, type AppConfig } from './config.js';
@@ -85,6 +86,7 @@ export class Bootstrap implements OnApplicationBootstrap, BeforeApplicationShutd
     if (warn) this.logger.warn(`${warn}. Stored model keys and store credentials are encrypted with it; set a random value (openssl rand -base64 48).`);
     await this.accounts.ensurePresets();
     await this.ensureAdmin();
+    if (this.cfg.demoMode) await this.ensureDemoUser();
     if (this.cfg.workerEnabled) {
       this.jobs.start();
       this.pipeline.startScheduler();
@@ -120,6 +122,28 @@ export class Bootstrap implements OnApplicationBootstrap, BeforeApplicationShutd
     }
     this.logger.log(weak ? `Created super admin "${username}" (weak ADMIN_PASSWORD: a new one is required at first sign-in)` : `Created super admin "${username}"`);
   }
+
+  /**
+   * Demo mode: the public demo account always exists with the configured
+   * password and the super-admin role (writes are refused by DemoGuard, so
+   * the role only decides what visitors can see). Reset at every boot.
+   */
+  private async ensureDemoUser() {
+    const { demoUsername: username, demoPassword: password } = this.cfg;
+    const role = await this.db.selectFrom('roles').select('id').where('code', '=', 'super_admin').executeTakeFirstOrThrow();
+    const existing = await this.db.selectFrom('users').select('id').where('username', '=', username).executeTakeFirst();
+    if (!existing) {
+      await this.accounts.createUser(SYSTEM_ACTOR, { username, displayName: 'Demo', password, roleIds: [role.id] }, { mustChangePassword: false, allowWeakPassword: true });
+    } else {
+      await this.db
+        .updateTable('users')
+        .set({ password_hash: await hashPassword(password), must_change_password: 0, is_active: 1, totp_secret: null, totp_pending_secret: null, totp_enabled_at: null, updated_at: new Date() })
+        .where('id', '=', existing.id)
+        .execute();
+      await this.db.insertInto('user_roles').values({ user_id: existing.id, role_id: role.id }).onDuplicateKeyUpdate({ role_id: role.id }).execute();
+    }
+    this.logger.log(`Demo mode: read-only, demo account "${username}" ready`);
+  }
 }
 
 class JobsQuery extends PageQuery {
@@ -132,9 +156,18 @@ class JobsQuery extends PageQuery {
 export class SystemController {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     private readonly jobs: JobsService,
     private readonly readiness: Readiness,
   ) {}
+
+  /** Demo mode: the login page shows the public demo account. Off in normal installs. */
+  @Public()
+  @Get('demo-info')
+  demoInfo() {
+    if (!this.cfg.demoMode) return { demoMode: false };
+    return { demoMode: true, username: this.cfg.demoUsername, password: this.cfg.demoPassword };
+  }
 
   /** Liveness: the process answers and reaches the database. */
   @Public()
@@ -223,6 +256,7 @@ export class SystemController {
     SettingsService,
     RetentionService,
     { provide: APP_GUARD, useClass: AuthGuard },
+    { provide: APP_GUARD, useClass: DemoGuard },
     AccountsService,
     JobsService,
     StoresService,

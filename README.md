@@ -39,7 +39,7 @@ Helpdesk SaaS charges per AI resolution and keeps your customer data on their cl
 | B — draft | Product questions, sizing advice | AI drafts, agent sends with one click |
 | C — draft only | Refunds, discounts, promises, complaints | AI drafts, human must confirm; auto-send is impossible by design |
 
-Every AI action is logged (context used, tools called, tokens, cost, outcome). Tier A intents can be switched off per store; the tier boundaries themselves are not configurable — that is the point.
+Every AI action is logged (context used, tools called, tokens, cost, outcome). Tier A intents can be switched off per store; the tier boundaries themselves are not configurable — that is the point. **Settings → AI trust centre** shows the tiers in plain language, the current switches, what the AI did in the last 30 days (auto-sent / drafts / handed to a human), and every recent automatic reply with its sources and a link to the conversation.
 
 ## Features
 
@@ -50,7 +50,7 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome). T
 - **Knowledge base** — policies, FAQ and product catalog with RAG retrieval; keyword fallback when embeddings are unavailable
 - **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
 - **Operations** — automation rules (including order-amount routing), business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
-- **History import** — MBOX / CSV / JSON exports (generic format; bring your old helpdesk data with you)
+- **History import** — MBOX, generic CSV/JSON, and Help Scout / Gorgias exports: their report & analytics CSV columns are recognised, and API JSON (Help Scout threads, Gorgias messages, internal notes included) imports full thread history. Note their UI CSV exports contain no message bodies (Gorgias analytics has public message text); attachment files are not in those exports, so file names are noted in the message. Imports trigger no AI, automation or mail, and re-running a file skips what is already there
 - **Platform** — English/Chinese UI, dark mode, store-scoped agents, two-factor sign-in, audit log, webhooks, API tokens, S3-compatible attachment storage, Prometheus metrics, single Docker image + compose
 
 ## Quick start

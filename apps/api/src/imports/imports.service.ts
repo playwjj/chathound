@@ -134,6 +134,7 @@ export class ImportsService {
     const touched = new Set<string>();
     const created = new Set<string>();
     const statusFor = new Map<string, string>();
+    const tagsFor = new Map<string, Set<string>>();
     const keyToConv = new Map<string, string>();
     const save = () => this.db.updateTable('import_runs').set({ stats: JSON.stringify(stats) }).where('id', '=', runId).execute();
     try {
@@ -152,18 +153,23 @@ export class ImportsService {
           touched.add(r.conversationId);
           if (r.created) created.add(r.conversationId);
           if (rec.status) statusFor.set(r.conversationId, rec.status);
+          for (const t of rec.tags ?? []) {
+            const set = tagsFor.get(r.conversationId) ?? new Set<string>();
+            set.add(t.slice(0, 64));
+            tagsFor.set(r.conversationId, set);
+          }
         } catch (e) {
           if (stats.errors.length < 20) stats.errors.push(`message ${stats.messages}: ${e instanceof Error ? e.message : e}`);
         }
         if (stats.messages % 200 === 0) await save();
       }
-      for (const id of touched) await this.finalise(id, statusFor.get(id) ?? null, options.tag);
+      for (const id of touched) await this.finalise(id, statusFor.get(id) ?? null, options.tag, tagsFor.get(id));
       stats.conversations = created.size;
       await this.db.updateTable('import_runs').set({ status: 'done', stats: JSON.stringify(stats), finished_at: new Date() }).where('id', '=', runId).execute();
       return stats;
     } catch (e) {
       // Whatever was written stays (a re-run skips it); the run reports why it stopped.
-      for (const id of touched) await this.finalise(id, statusFor.get(id) ?? null, options.tag).catch(() => {});
+      for (const id of touched) await this.finalise(id, statusFor.get(id) ?? null, options.tag, tagsFor.get(id)).catch(() => {});
       stats.conversations = created.size;
       const message = e instanceof Error ? e.message : String(e);
       await this.db.updateTable('import_runs').set({ status: 'failed', error: message.slice(0, 2000), stats: JSON.stringify(stats), finished_at: new Date() }).where('id', '=', runId).execute();
@@ -349,7 +355,7 @@ export class ImportsService {
   }
 
   /** Recompute counters and times from the messages, set status and the import tag. */
-  private async finalise(conversationId: string, status: string | null, tag: string) {
+  private async finalise(conversationId: string, status: string | null, tag: string, extraTags?: Set<string>) {
     const msgs = await this.db.selectFrom('messages').select(['direction', 'created_at']).where('conversation_id', '=', conversationId).where('kind', '=', 'message').orderBy('created_at').execute();
     if (!msgs.length) return;
     const firstIn = msgs.find((m) => m.direction === 'in');
@@ -372,6 +378,8 @@ export class ImportsService {
       })
       .where('id', '=', conversationId)
       .execute();
-    await this.db.insertInto('conversation_tags').values({ conversation_id: conversationId, tag }).onDuplicateKeyUpdate({ tag }).execute();
+    for (const t of [tag, ...(extraTags ?? [])]) {
+      await this.db.insertInto('conversation_tags').values({ conversation_id: conversationId, tag: t }).onDuplicateKeyUpdate({ tag: t }).execute();
+    }
   }
 }

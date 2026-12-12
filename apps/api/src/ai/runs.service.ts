@@ -200,6 +200,60 @@ export class AiRunsService {
     return query.execute();
   }
 
+  /**
+   * AI trust centre: what the AI actually did in the last 30 days, and the
+   * most recent auto-sent replies so each one can be traced to its run.
+   */
+  async trustStats(storeId: string) {
+    const from = new Date(Date.now() - 30 * 86400_000);
+    const rows = await this.db
+      .selectFrom('ai_runs')
+      .select(['disposition', (eb) => eb.fn.countAll<number>().as('n')])
+      .where('store_id', '=', storeId)
+      .where('purpose', '=', 'reply')
+      .where('created_at', '>=', from)
+      .groupBy('disposition')
+      .execute();
+    const d = Object.fromEntries(rows.map((r) => [r.disposition, Number(r.n)]));
+    const recent = async (disposition: string) =>
+      (
+        await this.db
+          .selectFrom('ai_runs')
+          .select(['id', 'conversation_id', 'intent', 'tier', 'output', 'citations', 'error', 'created_at'])
+          .where('store_id', '=', storeId)
+          .where('purpose', '=', 'reply')
+          .where('disposition', '=', disposition)
+          .orderBy('created_at', 'desc')
+          .limit(10)
+          .execute()
+      ).map((r) => ({
+        id: r.id,
+        conversationId: r.conversation_id,
+        intent: r.intent,
+        tier: r.tier,
+        excerpt: (r.output ?? '').slice(0, 200),
+        citations: parseJson<string[]>(r.citations, []),
+        error: r.error,
+        createdAt: r.created_at,
+      }));
+    return {
+      windowDays: 30,
+      counts: {
+        autoSent: d.auto_sent ?? 0,
+        drafts: (d.draft ?? 0) + (d.sent_as_is ?? 0) + (d.edited ?? 0) + (d.discarded ?? 0),
+        sentAsIs: d.sent_as_is ?? 0,
+        edited: d.edited ?? 0,
+        discarded: d.discarded ?? 0,
+        handoffs: d.handoff ?? 0,
+        skipped: d.skipped ?? 0,
+        errors: d.error ?? 0,
+        total: Object.values(d).reduce((a, b) => a + b, 0),
+      },
+      recentAutoSent: await recent('auto_sent'),
+      recentHandoffs: await recent('handoff'),
+    };
+  }
+
   /** Cost of one conversation (sidebar). */
   async conversationCost(conversationId: string) {
     const r = await this.db

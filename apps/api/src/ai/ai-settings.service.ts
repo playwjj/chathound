@@ -8,6 +8,7 @@ import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
 import { parseJson } from '../common/json.js';
 import { isMaskedSecret, maskSecret, SecretBox } from '../common/secrets.js';
+import { APP_CONFIG, type AppConfig } from '../config.js';
 import { INTENT_NAMES, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 import type { ModelEndpoint } from './provider.js';
 
@@ -80,6 +81,7 @@ export interface AiConfig {
 export class AiSettingsService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
+    @Inject(APP_CONFIG) private readonly cfg: AppConfig,
     private readonly box: SecretBox,
     private readonly audit: AuditService,
     private readonly jobs: JobsService,
@@ -133,7 +135,8 @@ export class AiSettingsService {
       main,
       fast: this.open(s.fast) ?? main,
       embedding: this.open(s.embedding),
-      autoReply: s.autoReply,
+      // A public demo never sends AI replies, whatever the stored switch says.
+      autoReply: s.autoReply && !this.cfg.demoMode,
       disabledIntents: s.disabledIntents,
       drafts: s.drafts,
       shareOrderData: s.shareOrderData,

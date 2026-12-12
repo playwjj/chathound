@@ -198,6 +198,3 @@ async function saveKb() {
     </template>
   </el-dialog>
 </template>
-</template:parameter>
-</atem:invoke>
-</atem:function_calls>

@@ -236,7 +236,8 @@ export class KnowledgeService {
     let tokensUsed = 0;
     for (let i = 0; i < chunks.length; i += 32) {
       const batch = chunks.slice(i, i + 32);
-      const { vectors, tokens: t } = await embed(cfg.embedding, batch.map((c) => c.content));
+      // Bounded per batch: a dead embedding endpoint must not monopolise workers for tens of minutes.
+      const { vectors, tokens: t } = await embed(cfg.embedding, batch.map((c) => c.content), { timeoutMs: 30_000, attempts: 2 });
       tokensUsed += t;
       for (let j = 0; j < batch.length; j++) {
         await this.db.updateTable('kb_chunks').set({ embedding: JSON.stringify(vectors[j]), embedding_model: cfg.embedding.model }).where('id', '=', batch[j]!.id).execute();

@@ -96,7 +96,7 @@ export class CsatService implements OnModuleInit {
       })
       .execute();
     // The raw token only lives in the job payload until the email is sent.
-    await this.jobs.enqueue('csat.send', { surveyId: id, token }, { delayMs: Math.max(0, s.delayMinutes) * 60_000 });
+    await this.jobs.enqueue('csat.send', { surveyId: id, token }, { delayMs: Math.max(0, s.delayMinutes) * 60_000, priority: 8 });
     return id;
   }
 

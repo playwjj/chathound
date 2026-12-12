@@ -1,14 +1,28 @@
 <p align="center"><img src="docs/assets/chathound-icon.png" alt="ChatHound" width="120" /></p>
 
-# ChatHound
+<h1 align="center">ChatHound</h1>
 
-**Self-hosted AI helpdesk for e-commerce merchants.** Unified inbox (email + website widget), order context beside every conversation, and AI replies powered by *your own* model key — your customer data never leaves your server.
+<p align="center"><strong>Self-hosted AI helpdesk for e-commerce merchants.</strong><br/>
+Unified inbox (email + website widget), order context beside every conversation, and AI replies powered by <em>your own</em> model key — your customer data never leaves your server.</p>
 
-> Status: v1.8.0. Plan: [docs/plan.md](docs/plan.md), implementation notes: [docs/architecture.md](docs/architecture.md) (Chinese).
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/playwjj/chathound" alt="License: MIT" /></a>
+  <a href="https://github.com/playwjj/chathound/releases"><img src="https://img.shields.io/github/v/release/playwjj/chathound" alt="Latest release" /></a>
+  <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/pulls/passport888/chathound" alt="Docker pulls" /></a>
+  <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/v/passport888/chathound?label=docker" alt="Docker image version" /></a>
+</p>
 
-[简体中文](README.zh-CN.md)
+<p align="center">[简体中文](README.zh-CN.md) · [Plan](docs/plan.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)</p>
 
-## Why
+![ChatHound conversation view](docs/assets/screenshot-conversation.png)
+
+| Inbox | AI settings (BYOK) |
+|---|---|
+| ![Inbox](docs/assets/screenshot-inbox.png) | ![AI settings](docs/assets/screenshot-ai-settings.png) |
+| **Reports** | **Knowledge base** |
+| ![Reports](docs/assets/screenshot-reports.png) | ![Knowledge base](docs/assets/screenshot-knowledge.png) |
+
+## Why ChatHound
 
 Helpdesk SaaS charges per AI resolution and keeps your customer data on their cloud. ChatHound is the self-hosted alternative built for stores:
 
@@ -24,23 +38,23 @@ Helpdesk SaaS charges per AI resolution and keeps your customer data on their cl
 | B — draft | Product questions, sizing advice | AI drafts, agent sends with one click |
 | C — draft only | Refunds, discounts, promises, complaints | AI drafts, human must confirm; auto-send is impossible by design |
 
-Every AI action is logged (context used, tools called, tokens, cost, outcome).
+Every AI action is logged (context used, tools called, tokens, cost, outcome). Tier A intents can be switched off per store; the tier boundaries themselves are not configurable — that is the point.
 
 ## Features
 
-- Unified inbox: email (IMAP or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
-- Saved views, a ⌘K command palette, an in-app notification center, keyboard shortcuts, a getting-started checklist
-- Customer sidebar: profile, orders, tracking, conversation history; widget order lookup and return/exchange requests
-- Shopify / WooCommerce order sync (read-only snapshots), history import, CatalogHound product catalog
-- Knowledge base (policies, FAQ, product catalog) with RAG retrieval
-- Intent classification, tiered AI replies, usage & cost dashboard and budgets
-- Automation rules, business hours, SLA targets, auto-assignment (store or team), webhooks, API tokens
-- CSAT surveys, team and AI reports; store-scoped agents, two-factor sign-in, audit log
-- English/Chinese UI, dark mode, single Docker image + compose, S3-compatible attachment storage, Prometheus metrics
-
-Roadmap: [docs/roadmap.md](docs/roadmap.md); original plan: [docs/plan.md](docs/plan.md).
+- **Unified inbox** — email (IMAP polling or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
+- **Agent console** — saved views, ⌘K command palette, notification center, keyboard shortcuts, getting-started checklist, presence and auto-assignment
+- **Customer sidebar** — profile, orders, tracking, conversation history; widget order lookup and return/exchange requests
+- **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog
+- **Knowledge base** — policies, FAQ and product catalog with RAG retrieval; keyword fallback when embeddings are unavailable
+- **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
+- **Operations** — automation rules (including order-amount routing), business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
+- **History import** — MBOX / CSV / JSON exports (generic format; bring your old helpdesk data with you)
+- **Platform** — English/Chinese UI, dark mode, store-scoped agents, two-factor sign-in, audit log, webhooks, API tokens, S3-compatible attachment storage, Prometheus metrics, single Docker image + compose
 
 ## Quick start
+
+You need a server with Docker. Three steps:
 
 ```bash
 mkdir chathound && cd chathound
@@ -49,6 +63,70 @@ curl -fsSLo .env https://github.com/playwjj/chathound/releases/latest/download/e
 # edit .env: change all passwords, set SECRET_KEY to `openssl rand -base64 48` output
 docker compose up -d
 ```
+
+Then open `http://your-server:3000`, sign in with the admin account from `.env`, and follow the getting-started checklist: create a store, connect email/widget, add your AI key, import your policies into the knowledge base.
+
+Put it behind HTTPS (any reverse proxy) before exposing it to the internet, and set `PUBLIC_URL` / `COOKIE_SECURE=true` accordingly.
+
+## Configuration
+
+### AI (BYOK)
+
+Settings → AI. Three model slots, each with a connection test:
+
+- **Main model** — drafts and auto-replies. Claude API natively, or any OpenAI-compatible endpoint.
+- **Fast model** (optional) — classification and translation; point it at a cheaper/faster model.
+- **Embedding model** (optional) — semantic knowledge-base search. Without it, search falls back to keywords and the UI says so.
+
+Keys are encrypted at rest and never shown again. Set per-model token prices to get cost estimates and budget alerts.
+
+### Email
+
+Settings → Channels. Two ways in, one way out:
+
+- **Inbound:** IMAP polling of a mailbox, or forwarding to the channel's inbound webhook.
+- **Outbound:** your own SMTP server or a transactional provider (e.g. Resend). Verify your sending domain (DKIM/SPF) with the provider — deliverability is yours, by design.
+
+### Store connections
+
+Settings → Store connections. All read-only; ChatHound never writes to your store.
+
+- **Shopify** — custom app access token, or Client ID + Client secret with automatic token renewal. `read_orders` is required; without `read_customers` orders still sync (matched to customers by email) with a visible warning.
+- **WooCommerce** — consumer key/secret from the REST API settings.
+- **CatalogHound** — scoped API token; products and stock flow into the knowledge base and AI context.
+
+### Website widget
+
+Create a widget channel and paste the snippet it gives you before `</body>` in your theme:
+
+```html
+<script src="https://your-chathound.example.com/widget/widget.js" data-channel="wg_..." async></script>
+```
+
+## Upgrading & backups
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+Migrations run automatically on start. [`scripts/backup.sh`](scripts/backup.sh) (also attached to each release) dumps the database and attachments of a compose install — schedule it, and test a restore once.
+
+## FAQ
+
+**Where does my data live?**
+On your server: MariaDB for structured data, local disk (or S3-compatible storage) for attachments. The only outbound calls are to the model endpoint you configured, your store APIs, and your mail provider.
+
+**Does it need a public domain?**
+The console works on a LAN/VPN. The widget and inbound email webhook need a public HTTPS URL; IMAP polling does not.
+
+**What does the AI cost?**
+Whatever your model provider charges you — ChatHound adds no per-resolution fee. Token usage and estimated cost are tracked per conversation, with budget alerts.
+
+**Can the AI refund a customer on its own?**
+No. Refunds, discounts and promises are tier C: the AI can only draft, a human must send. This is enforced in code, not just in the prompt.
+
+**Which languages?**
+Console UI in English and Chinese; AI replies follow the customer's language.
 
 ## Development
 
@@ -71,8 +149,6 @@ pnpm test        # API end-to-end tests (TEST_DB_PORT=13307 TEST_DB_PASSWORD=dev
 E2E_BASE_URL=http://localhost:3300 pnpm e2e
 pnpm typecheck && pnpm build
 ```
-
-Backups: [`scripts/backup.sh`](scripts/backup.sh) dumps the database and attachments of a compose install.
 
 ## License
 

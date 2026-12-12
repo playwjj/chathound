@@ -1,12 +1,26 @@
 <p align="center"><img src="docs/assets/chathound-icon.png" alt="ChatHound" width="120" /></p>
 
-# ChatHound
+<h1 align="center">ChatHound</h1>
 
-**自托管的电商 AI 客服台。** 统一收件箱（邮件 + 网站 widget）、每个会话旁边的订单上下文、AI 回复走*你自己的*模型 key——顾客数据不出你的服务器。
+<p align="center"><strong>自托管的电商 AI 客服台。</strong><br/>
+统一收件箱（邮件 + 网站 widget）、每个会话旁边的订单上下文、AI 回复走<em>你自己的</em>模型 key——顾客数据不出你的服务器。</p>
 
-> 状态：v1.8.0。策划见 [docs/plan.md](docs/plan.md)，实现说明见 [docs/architecture.md](docs/architecture.md)。
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/playwjj/chathound" alt="License: MIT" /></a>
+  <a href="https://github.com/playwjj/chathound/releases"><img src="https://img.shields.io/github/v/release/playwjj/chathound" alt="Latest release" /></a>
+  <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/pulls/passport888/chathound" alt="Docker pulls" /></a>
+  <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/v/passport888/chathound?label=docker" alt="Docker image version" /></a>
+</p>
 
-[English](README.md)
+<p align="center">[English](README.md) · [策划](docs/plan.md) · [架构](docs/architecture.md) · [路线图](docs/roadmap.md)</p>
+
+![ChatHound 会话界面](docs/assets/screenshot-conversation.png)
+
+| 收件箱 | AI 设置（BYOK） |
+|---|---|
+| ![收件箱](docs/assets/screenshot-inbox.png) | ![AI 设置](docs/assets/screenshot-ai-settings.png) |
+| **报表** | **知识库** |
+| ![报表](docs/assets/screenshot-reports.png) | ![知识库](docs/assets/screenshot-knowledge.png) |
 
 ## 为什么做
 
@@ -24,23 +38,23 @@
 | B 草拟 | 商品咨询、尺码建议 | AI 起草，客服一键发送 |
 | C 只草拟 | 退款、折扣、承诺、投诉 | AI 只能起草，人工必须确认；系统层面禁止自动发送 |
 
-每次 AI 动作都留审计（所用上下文、工具调用、token、成本、最终处置）。
+每次 AI 动作都留审计（所用上下文、工具调用、token、成本、最终处置）。A 档意图可以按店铺关掉；档位边界本身不可配置——这正是护栏的意义。
 
 ## 功能
 
-- 统一收件箱：邮件（IMAP 或入站 webhook）+ 网站挂件、指派、团队、标签、可 @ 的内部备注、快捷回复、批量操作、全文搜索
-- 自定义视图、⌘K 命令面板、站内通知中心、键盘快捷键、快速上手清单
-- 顾客侧边栏：资料、订单、物流、历史会话；挂件内查订单、提交退换货申请
-- Shopify / WooCommerce 订单同步（只读快照）、历史会话导入、CatalogHound 商品目录
-- 知识库（政策、FAQ、商品目录）+ RAG 检索
-- 意图分类、三档 AI 回复、用量与成本仪表盘及预算
-- 自动化规则、营业时间、SLA、自动分配（店铺或团队）、webhook、API 令牌
-- CSAT 满意度调查、团队与 AI 报表；按店铺限定客服权限、两步验证、审计日志
-- 中英双语 UI、深色模式、单 Docker 镜像 + compose、S3 兼容附件存储、Prometheus 指标
-
-路线图见 [docs/roadmap.md](docs/roadmap.md)，最初策划见 [docs/plan.md](docs/plan.md)。
+- **统一收件箱** — 邮件（IMAP 轮询或入站 webhook）+ 网站 widget、指派、团队、标签、可 @ 的内部备注、快捷回复、批量操作、全文搜索
+- **客服控制台** — 自定义视图、⌘K 命令面板、站内通知中心、键盘快捷键、快速上手清单、在线状态与自动分配
+- **顾客侧边栏** — 资料、订单、物流、历史会话；widget 内查订单、提交退换货申请
+- **店铺连接** — Shopify / WooCommerce 订单同步（只读快照）、CatalogHound 商品目录
+- **知识库** — 政策、FAQ、商品目录 + RAG 检索；向量不可用时关键词兜底
+- **AI** — 意图分类、三档回复与草稿、改写/翻译/摘要、用量与成本仪表盘及预算
+- **运营** — 自动化规则（含按订单金额分流）、营业时间、SLA 与超时自动升级、CSAT 满意度调查、团队与 AI 报表
+- **历史导入** — MBOX / CSV / JSON 导出文件（通用格式，把旧客服系统的数据带过来）
+- **平台** — 中英双语 UI、深色模式、按店铺限定客服权限、两步验证、审计日志、webhook、API 令牌、S3 兼容附件存储、Prometheus 指标、单 Docker 镜像 + compose
 
 ## 快速开始
+
+需要一台装了 Docker 的服务器，三步：
 
 ```bash
 mkdir chathound && cd chathound
@@ -49,6 +63,70 @@ curl -fsSLo .env https://github.com/playwjj/chathound/releases/latest/download/e
 # 编辑 .env：改掉所有密码，SECRET_KEY 换成 openssl rand -base64 48 的输出
 docker compose up -d
 ```
+
+然后打开 `http://你的服务器:3000`，用 .env 里的管理员账号登录，跟着快速上手清单走：建店铺、接邮件/widget、填 AI key、把政策导入知识库。
+
+对外开放前先套 HTTPS（任意反向代理），并相应设置 `PUBLIC_URL` 与 `COOKIE_SECURE=true`。
+
+## 配置
+
+### AI（BYOK）
+
+设置 → AI。三个模型槽位，每个都有连接测试：
+
+- **主模型** — 草稿与自动回复。原生 Claude API，或任何 OpenAI 兼容接口。
+- **快模型**（可选） — 分类与翻译，可指向更便宜/更快的模型。
+- **向量模型**（可选） — 知识库语义检索；不配则降级关键词检索，界面会明说。
+
+密钥加密存储、保存后不再显示。填上各模型 token 单价即可看成本估算与预算提醒。
+
+### 邮件
+
+设置 → 渠道。两条入、一路出：
+
+- **入站：** IMAP 轮询邮箱，或转发到渠道的入站 webhook。
+- **出站：** 你自己的 SMTP 或事务邮件服务（如 Resend）。发信域名要在服务商处验证 DKIM/SPF——送达率归你自己，这是设计取舍。
+
+### 店铺连接
+
+设置 → 店铺连接。全部只读，ChatHound 永远不写你的店铺。
+
+- **Shopify** — 自定义应用 access token，或 Client ID + Client secret 自动换取续期。需要 `read_orders`；缺 `read_customers` 时订单仍同步（按邮箱匹配顾客）并显示黄色警告。
+- **WooCommerce** — REST API 的 consumer key/secret。
+- **CatalogHound** — 最小权限 API 令牌；商品与库存进入知识库和 AI 上下文。
+
+### 网站 widget
+
+建一个 widget 渠道，把它给的代码片段贴到主题 `</body>` 前：
+
+```html
+<script src="https://your-chathound.example.com/widget/widget.js" data-channel="wg_..." async></script>
+```
+
+## 升级与备份
+
+```bash
+docker compose pull && docker compose up -d
+```
+
+启动时自动跑迁移。[`scripts/backup.sh`](scripts/backup.sh)（每个 release 也附带）备份 compose 安装的数据库与附件——排进定时任务，并至少验证一次恢复。
+
+## 常见问题
+
+**数据存在哪？**
+你的服务器上：MariaDB 存结构化数据，附件存本地磁盘（或 S3 兼容存储）。对外请求只有你配置的模型接口、店铺 API 和邮件服务商。
+
+**需要公网域名吗？**
+控制台在内网/VPN 里就能用。widget 和邮件入站 webhook 需要公网 HTTPS；IMAP 轮询不需要。
+
+**AI 费用怎么算？**
+你的模型服务商收多少就是多少，ChatHound 不收解决量费。每条会话的 token 用量与估算成本都有记录，可设预算提醒。
+
+**AI 会自己给顾客退款吗？**
+不会。退款、折扣、承诺属于 C 档：AI 只能草拟，人工必须确认发送。代码层面强制，不只是提示词。
+
+**支持哪些语言？**
+控制台中英双语；AI 回复跟随顾客的语言。
 
 ## 开发
 

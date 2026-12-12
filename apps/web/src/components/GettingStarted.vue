@@ -43,6 +43,10 @@ function go(s: Step) {
   open.value = false;
   router.push(s.path);
 }
+function openWizard() {
+  open.value = false;
+  window.dispatchEvent(new Event('chd:wizard'));
+}
 function dismiss() {
   dismissed.value = true;
   open.value = false;
@@ -73,7 +77,10 @@ function dismiss() {
         <div class="desc">{{ t(TEXT[s.key]?.[1] ?? '') }}</div>
       </div>
     </div>
-    <div style="text-align: right; margin-top: 6px"><el-button text size="small" @click="dismiss">{{ t('Hide this checklist') }}</el-button></div>
+    <div style="text-align: right; margin-top: 6px">
+      <el-button text size="small" @click="openWizard">{{ t('Open setup wizard') }}</el-button>
+      <el-button text size="small" @click="dismiss">{{ t('Hide this checklist') }}</el-button>
+    </div>
   </el-popover>
 </template>
 

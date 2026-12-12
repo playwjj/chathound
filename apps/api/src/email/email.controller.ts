@@ -1,4 +1,6 @@
-import { Controller, Headers, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { Body, Controller, Headers, HttpCode, Param, Post, Req } from '@nestjs/common';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { IsOptional, IsString } from 'class-validator';
 import { ApiTags } from '@nestjs/swagger';
 import type { Request } from 'express';
 import { Public, RequirePermissions } from '../auth/decorators.js';
@@ -6,6 +8,15 @@ import { invalid } from '../common/errors.js';
 import { EmailService } from './email.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { CurrentActor, type Actor } from '../auth/actor.js';
+
+class DeliverabilityDto {
+  @ApiProperty({ description: 'Sending domain, or the full support address' }) @IsString() domain!: string;
+  @ApiPropertyOptional({ description: 'DKIM selector from your mail provider, e.g. google' }) @IsOptional() @IsString() selector?: string;
+}
+
+class TestEmailDto {
+  @ApiProperty({ description: 'Where the test message goes' }) @IsString() to!: string;
+}
 
 /**
  * Inbound email: a forwarder (Cloudflare Email Worker, Mailgun/SendGrid
@@ -48,5 +59,22 @@ export class EmailController {
   async testSmtp(@CurrentActor() actor: Actor, @Param('id') id: string) {
     await this.access.channel(actor, id);
     return this.email.testSmtp(id);
+  }
+
+  /** SPF / DKIM / DMARC DNS check for the sending domain. */
+  @Post('email/deliverability-check')
+  @HttpCode(200)
+  @RequirePermissions('stores.manage')
+  async deliverability(@Body() dto: DeliverabilityDto) {
+    return this.email.deliverability(dto.domain, dto.selector);
+  }
+
+  /** Send one test message through this channel's SMTP settings. */
+  @Post('channels/:id/test-email')
+  @HttpCode(200)
+  @RequirePermissions('stores.manage')
+  async testEmail(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: TestEmailDto) {
+    await this.access.channel(actor, id);
+    return this.email.sendTestEmail(id, dto.to);
   }
 }

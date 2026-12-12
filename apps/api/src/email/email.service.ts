@@ -16,6 +16,8 @@ import { JobsService, PermanentJobError } from '../jobs/jobs.js';
 import { StoresService, type EmailChannelSettings } from '../stores/stores.service.js';
 import { FileStore } from '../common/files.js';
 import { fakeImapFetch, imapFetch, type ImapFetcher } from './imap.js';
+import { resolveTxt } from 'node:dns/promises';
+import { evaluateDkim, evaluateDmarc, evaluateSpf, normaliseDomain, type DeliverabilityReport } from './deliverability.js';
 import { messageIds, normaliseMessageId, replySubject, sanitizeHtml, stripQuoted, htmlToText, textToHtml, ticketNumber } from './text.js';
 
 export interface OutgoingMail {
@@ -386,5 +388,62 @@ export class EmailService {
     } catch (e) {
       return { ok: false, error: e instanceof Error ? e.message : String(e) };
     }
+  }
+
+  // ---------- deliverability self-check ----------
+
+  /** TXT lookup that treats "no such record" as empty and never hangs the request. */
+  private async txt(name: string): Promise<string[][]> {
+    try {
+      return await Promise.race([
+        resolveTxt(name),
+        new Promise<never>((_, reject) => setTimeout(() => reject(new Error('DNS lookup timed out')), 5000)),
+      ]);
+    } catch (e) {
+      const code = (e as NodeJS.ErrnoException)?.code;
+      if (code === 'ENOTFOUND' || code === 'ENODATA') return [];
+      throw invalid(`DNS lookup for ${name} failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** Check SPF / DKIM / DMARC DNS records for a sending domain. */
+  async deliverability(domainInput: string, selector?: string): Promise<DeliverabilityReport> {
+    const domain = normaliseDomain(domainInput);
+    if (!domain) throw invalid('Enter a domain like yourstore.com (or the full support address)');
+    const sel = selector?.trim().toLowerCase() || null;
+    if (sel && !/^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?$/.test(sel)) throw invalid('DKIM selector is a short name like "google" or "selector1"');
+    const [root, dmarc, dkim] = await Promise.all([
+      this.txt(domain),
+      this.txt(`_dmarc.${domain}`),
+      sel ? this.txt(`${sel}._domainkey.${domain}`) : Promise.resolve(null),
+    ]);
+    return { domain, spf: evaluateSpf(domain, root), dkim: evaluateDkim(domain, sel, dkim), dmarc: evaluateDmarc(domain, dmarc) };
+  }
+
+  /** Send one test message through an email channel's SMTP settings. */
+  async sendTestEmail(channelId: string, to: string) {
+    const channel = await this.stores.channelRow(channelId);
+    if (channel.kind !== 'email') throw invalid('Not an email channel');
+    const target = String(to ?? '').trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(target)) throw invalid('Enter the address the test mail should go to');
+    const settings = parseJson<EmailChannelSettings>(channel.settings, {} as EmailChannelSettings);
+    if (!settings.address) throw invalid('This email channel has no support address yet');
+    const store = await this.stores.getRow(channel.store_id);
+    const domain = settings.address.split('@')[1] ?? 'chathound.local';
+    const text = `This is a test message from ${store.name} (ChatHound). If you can read it, outgoing mail from ${settings.address} works. Check that it did not land in spam, and run the SPF/DKIM/DMARC check in Settings \u2192 Channels if it did.`;
+    try {
+      await this.transport(channel).sendMail({
+        from: this.fromHeader(settings, store.name),
+        to: target,
+        subject: `Test message from ${store.name}`,
+        text,
+        html: textToHtml(text),
+        messageId: `<test.${randomToken(6)}@${domain}>`,
+        attachments: [],
+      });
+    } catch (e) {
+      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+    }
+    return { ok: true, to: target };
   }
 }

@@ -12,6 +12,10 @@ const secretShown = ref<string | null>(null);
 
 async function load() {
   channels.value = await api.get('/channels', { storeId: session.storeId });
+  if (!check.domain) {
+    const addr = channels.value.find((c) => c.kind === 'email')?.settings?.address;
+    if (addr?.includes('@')) check.domain = addr.split('@')[1];
+  }
 }
 onMounted(load);
 
@@ -85,6 +89,33 @@ async function pollNow(c: any) {
   }
   await load();
 }
+// --- Deliverability self-check (SPF / DKIM / DMARC) ---
+const check = reactive({ domain: '', selector: '' });
+const report = ref<any>(null);
+const checking = ref(false);
+async function runCheck() {
+  checking.value = true;
+  try {
+    report.value = await api.post('/email/deliverability-check', { domain: check.domain, selector: check.selector || undefined });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    checking.value = false;
+  }
+}
+const statusTag = (st: string) => (st === 'pass' ? 'success' : st === 'warn' ? 'warning' : st === 'missing' ? 'danger' : 'info');
+const statusText = (st: string) => t(st === 'pass' ? 'Pass' : st === 'warn' ? 'Needs attention' : st === 'missing' ? 'Missing' : 'Not checked');
+async function sendTest(c: any) {
+  const { value } = await ElMessageBox.prompt(t('Send a test message through this channel to:'), t('Send test email'), {
+    inputValue: session.me?.email ?? '',
+    inputPattern: /^[^\s@]+@[^\s@]+\.[^\s@]+$/,
+    inputErrorMessage: t('Enter a valid email address'),
+  }).catch(() => ({ value: null }));
+  if (!value) return;
+  const r = await api.post(`/channels/${c.id}/test-email`, { to: value }).catch((e: any) => ({ ok: false, error: errorText(e) }));
+  if (r.ok) ElMessage.success(t('Test message sent to {to} — check the inbox (and spam folder).', { to: r.to }));
+  else ElMessage.error(r.error);
+}
 function copy(text: string) {
   void navigator.clipboard.writeText(text).then(() => ElMessage.success(t('Copied')));
 }
@@ -104,6 +135,7 @@ function copy(text: string) {
       <div class="row">
         <b class="grow">{{ c.name }} <span class="pill">{{ c.kind === 'email' ? t('Email') : t('Website chat') }}</span> <el-tag v-if="!c.isActive" size="small" type="info">{{ t('Off') }}</el-tag></b>
         <el-button v-if="c.kind === 'email'" size="small" @click="testSmtp(c)">{{ t('Test SMTP') }}</el-button>
+        <el-button v-if="c.kind === 'email'" size="small" @click="sendTest(c)">{{ t('Send test email') }}</el-button>
         <el-button v-if="c.kind === 'email'" size="small" @click="rotate(c)">{{ t('New inbound secret') }}</el-button>
         <el-button size="small" @click="edit(c)">{{ t('Edit') }}</el-button>
       </div>
@@ -123,6 +155,28 @@ function copy(text: string) {
       </template>
     </div>
     <el-empty v-if="!channels.length" :description="t('Add an email address or website chat to receive conversations.')" />
+
+    <div class="card ch">
+      <b>{{ t('Email deliverability check') }}</b>
+      <p class="muted small">{{ t('Replies land in spam when SPF, DKIM or DMARC are missing. Check the DNS records of your sending domain here.') }}</p>
+      <div class="row">
+        <el-input v-model="check.domain" :placeholder="t('Sending domain, e.g. yourstore.com')" style="max-width: 320px" @keyup.enter="runCheck" />
+        <el-input v-model="check.selector" :placeholder="t('DKIM selector (optional)')" style="max-width: 220px" @keyup.enter="runCheck" />
+        <el-button type="primary" :loading="checking" :disabled="!check.domain" @click="runCheck">{{ t('Check DNS records') }}</el-button>
+      </div>
+      <template v-if="report">
+        <div v-for="k in (['spf', 'dkim', 'dmarc'] as const)" :key="k" class="dns">
+          <div class="row">
+            <b style="text-transform: uppercase">{{ k }}</b>
+            <el-tag size="small" :type="statusTag(report[k].status)">{{ statusText(report[k].status) }}</el-tag>
+            <span v-if="k === 'dkim' && report.dkim.selector" class="muted small">{{ report.dkim.selector }}._domainkey.{{ report.domain }}</span>
+          </div>
+          <code v-if="report[k].record" class="code">{{ report[k].record }}</code>
+          <div class="small muted">{{ t(report[k].hint) }}</div>
+          <code v-if="report[k].suggestion" class="code">{{ report[k].suggestion }}</code>
+        </div>
+      </template>
+    </div>
 
     <el-dialog :model-value="!!editing" :title="editing?.kind === 'email' ? t('Email channel') : t('Website chat')" width="620px" @close="editing = null">
       <el-form label-position="top">
@@ -186,4 +240,6 @@ function copy(text: string) {
 .code { display: block; background: var(--ch-surface-2); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: nowrap; }
 h4 { margin: 8px 0; }
 .err { color: #e5484d; }
+.dns { margin-top: 12px; display: flex; flex-direction: column; gap: 4px; }
+.dns .code { white-space: pre-wrap; word-break: break-all; }
 </style>

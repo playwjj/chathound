@@ -10,6 +10,7 @@ import { api } from '../api';
 import NotificationBell from './NotificationBell.vue';
 import CommandPalette from './CommandPalette.vue';
 import GettingStarted from './GettingStarted.vue';
+import SetupWizard from './SetupWizard.vue';
 const openPalette = () => window.dispatchEvent(new Event('chd:palette'));
 const paletteKey = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl K';
 
@@ -106,6 +107,7 @@ function onCommand(cmd: string) {
       </div>
     </main>
     <CommandPalette v-if="can('inbox.read')" />
+    <SetupWizard v-if="can('stores.manage')" />
   </div>
 </template>
 

@@ -26,6 +26,7 @@ Unified inbox (email + website widget), order context beside every conversation,
 
 Helpdesk SaaS charges per AI resolution and keeps your customer data on their cloud. ChatHound is the self-hosted alternative built for stores:
 
+- **Setup wizard** — first run guides you through connecting your shop, email, AI and knowledge base, each step skippable; an SPF/DKIM/DMARC deliverability check and test-email button live in Settings → Channels.
 - **Data stays home.** Conversations, customers and order snapshots live on your server. The only thing sent to a model provider is the context needed to draft a reply — auditable, and switchable off.
 - **BYOK AI.** Bring your own key (the Claude API natively, or any OpenAI-compatible endpoint: OpenAI, gateways, Workers AI, or a local Ollama). No per-resolution pricing; you see token usage and estimated cost per conversation.
 - **E-commerce native.** Open a conversation and see the customer's orders, tracking and history. The AI answers order/tracking/policy questions by calling tools against real store data — if it can't verify, it hands over to a human instead of guessing.

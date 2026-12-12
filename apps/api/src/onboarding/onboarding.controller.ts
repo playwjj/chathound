@@ -1,6 +1,7 @@
-import { Controller, Get, Inject, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Inject, Post, Query } from '@nestjs/common';
 import { ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { IsOptional, IsString } from 'class-validator';
+import { IsArray, IsOptional, IsString } from 'class-validator';
+import { parseJson } from '../common/json.js';
 import { AccessService } from '../auth/access.service.js';
 import { CurrentActor, type Actor } from '../auth/actor.js';
 import { RequirePermissions } from '../auth/decorators.js';
@@ -10,6 +11,12 @@ import { DATABASE, type Database } from '../db/database.js';
 class OnboardingQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
 }
+
+class WizardDoneDto {
+  @ApiPropertyOptional({ description: 'Wizard steps the merchant skipped' }) @IsOptional() @IsArray() @IsString({ each: true }) skipped?: string[];
+}
+
+const WIZARD_KEY = 'onboardingWizard';
 
 /** The "Getting started" checklist (Chatwoot-style onboarding), worked out from what exists. */
 @ApiTags('system')
@@ -45,9 +52,10 @@ export class OnboardingController {
       }
       return null;
     };
-    const [stores, channels, widgetConvs, connections, articles, agents, macros, rules, ai] = await Promise.all([
+    const [stores, channels, emailChannels, widgetConvs, connections, articles, agents, macros, rules, ai, wizardRow] = await Promise.all([
       this.db.selectFrom('stores').select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow(),
       count('channels', (qb) => qb.where('is_active', '=', 1)),
+      count('channels', (qb) => qb.where('is_active', '=', 1).where('kind', '=', 'email')),
       count('conversations'),
       count('commerce_connections'),
       count('kb_articles', (qb) => qb.where('is_active', '=', 1)),
@@ -60,6 +68,7 @@ export class OnboardingController {
         .then((r) => Number(r.n)),
       count('automation_rules'),
       aiConfigured(),
+      this.db.selectFrom('app_settings').selectAll().where('name', '=', WIZARD_KEY).executeTakeFirst(),
     ]);
     const steps = [
       { key: 'store', done: Number(stores.n) > 0, path: '/settings/stores' },
@@ -71,6 +80,26 @@ export class OnboardingController {
       { key: 'responses', done: macros + rules > 0, path: '/settings/macros' },
       { key: 'conversation', done: widgetConvs > 0, path: '/inbox' },
     ];
-    return { steps, done: steps.filter((s) => s.done).length, total: steps.length };
+    const wizard = parseJson<{ completedAt?: string; skipped?: string[] }>(wizardRow?.value, {});
+    return {
+      steps,
+      done: steps.filter((s) => s.done).length,
+      total: steps.length,
+      emailChannel: emailChannels > 0,
+      wizard: { completed: !!wizard.completedAt, skipped: wizard.skipped ?? [] },
+    };
+  }
+
+  /** The setup wizard was finished or dismissed: do not auto-open it again. */
+  @Post('wizard-complete')
+  @HttpCode(200)
+  async wizardComplete(@Body() dto: WizardDoneDto) {
+    const value = JSON.stringify({ completedAt: new Date().toISOString(), skipped: (dto.skipped ?? []).slice(0, 10) });
+    await this.db
+      .insertInto('app_settings')
+      .values({ name: WIZARD_KEY, value, updated_at: new Date() })
+      .onDuplicateKeyUpdate({ value, updated_at: new Date() })
+      .execute();
+    return { ok: true };
   }
 }

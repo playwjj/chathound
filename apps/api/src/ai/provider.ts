@@ -58,9 +58,9 @@ function url(baseUrl: string, path: string) {
   return `${baseUrl.replace(/\/+$/, '')}${path}`;
 }
 
-async function post(ep: ModelEndpoint, path: string, body: unknown, timeoutMs: number): Promise<any> {
+async function post(ep: ModelEndpoint, path: string, body: unknown, timeoutMs: number, attempts = 3): Promise<any> {
   let lastErr: unknown;
-  for (let attempt = 1; attempt <= 3; attempt++) {
+  for (let attempt = 1; attempt <= attempts; attempt++) {
     let res: Response;
     try {
       res = await external.fetch(url(ep.baseUrl, path), {
@@ -77,7 +77,7 @@ async function post(ep: ModelEndpoint, path: string, body: unknown, timeoutMs: n
     const data = (await res.json().catch(() => null)) as any;
     if (res.ok) return data;
     const msg = data?.error?.message ?? data?.message ?? `HTTP ${res.status}`;
-    if ((res.status === 429 || res.status >= 500) && attempt < 3) {
+    if ((res.status === 429 || res.status >= 500) && attempt < attempts) {
       lastErr = new ProviderError(`Model provider: ${msg}`, res.status);
       await new Promise((r) => setTimeout(r, 1000 * 2 ** (attempt - 1)));
       continue;
@@ -123,9 +123,15 @@ async function openaiChat(
   };
 }
 
-export async function embed(ep: ModelEndpoint, input: string[]): Promise<{ vectors: number[][]; tokens: number }> {
+export async function embed(
+  ep: ModelEndpoint,
+  input: string[],
+  opts: { timeoutMs?: number; attempts?: number } = {},
+): Promise<{ vectors: number[][]; tokens: number }> {
   if (ep.kind === 'anthropic') throw new ProviderError('Claude has no embeddings API: use an OpenAI-compatible embedding endpoint');
-  const data = await metrics.timeAi('openai', 'embed', () => post(ep, '/embeddings', { model: ep.model, input }, 60_000));
+  const data = await metrics.timeAi('openai', 'embed', () =>
+    post(ep, '/embeddings', { model: ep.model, input }, opts.timeoutMs ?? 60_000, opts.attempts ?? 3),
+  );
   const rows = (data?.data ?? []) as Array<{ index: number; embedding: number[] }>;
   if (rows.length !== input.length) throw new ProviderError('Embedding endpoint returned the wrong number of vectors');
   rows.sort((a, b) => a.index - b.index);

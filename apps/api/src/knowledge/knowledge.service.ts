@@ -324,7 +324,10 @@ export class KnowledgeService {
     const embedded = chunks.filter((c) => stored.has(c.id));
     if (cfg.embedding && embedded.length && !(await this.ai.spend(storeId)).exceeded) {
       try {
-        const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)]);
+        // Query path: short timeout, no retries — a hung embedding endpoint must
+        // degrade to keyword search in seconds, not block for ~3×60s. Indexing
+        // (background job) keeps the long timeout + retries.
+        const { vectors, tokens: t } = await embed(cfg.embedding, [query.slice(0, 4000)], { timeoutMs: 5_000, attempts: 1 });
         const qv = vectors[0]!;
         const qn = Math.sqrt(qv.reduce((a, x) => a + x * x, 0));
         const semantic = embedded.map((c) => ({ c, s: cosineCached(qv, qn, stored.get(c.id)!) })).filter((x) => x.s > 0.2);

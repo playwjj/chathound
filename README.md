@@ -12,7 +12,7 @@ Unified inbox (email + website widget), order context beside every conversation,
   <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/v/passport888/chathound?label=docker" alt="Docker image version" /></a>
 </p>
 
-<p align="center">[简体中文](README.zh-CN.md) · [Plan](docs/plan.md) · [Architecture](docs/architecture.md) · [Roadmap](docs/roadmap.md)</p>
+<p align="center"><a href="README.zh-CN.md">简体中文</a> · <a href="docs/plan.md">Plan</a> · <a href="docs/architecture.md">Architecture</a> · <a href="docs/roadmap.md">Roadmap</a></p>
 
 ![ChatHound conversation view](docs/assets/screenshot-conversation.png)
 

@@ -12,7 +12,7 @@
   <a href="https://hub.docker.com/r/passport888/chathound"><img src="https://img.shields.io/docker/v/passport888/chathound?label=docker" alt="Docker image version" /></a>
 </p>
 
-<p align="center">[English](README.md) · [策划](docs/plan.md) · [架构](docs/architecture.md) · [路线图](docs/roadmap.md)</p>
+<p align="center"><a href="README.md">English</a> · <a href="docs/plan.md">策划</a> · <a href="docs/architecture.md">架构</a> · <a href="docs/roadmap.md">路线图</a></p>
 
 ![ChatHound 会话界面](docs/assets/screenshot-conversation.png)
 

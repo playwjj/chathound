@@ -11,6 +11,7 @@ const tabs = computed(() =>
     { key: 'stores', label: t('Stores'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/StoresTab.vue')) },
     { key: 'channels', label: t('Channels'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/ChannelsTab.vue')) },
     { key: 'commerce', label: t('Store connections'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/CommerceTab.vue')) },
+    { key: 'help', label: t('Help center'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/HelpCenterTab.vue')) },
     { key: 'import', label: t('Import history'), perm: 'stores.manage', comp: defineAsyncComponent(() => import('./settings/ImportTab.vue')) },
     { key: 'ai', label: t('AI'), perm: 'ai.manage', comp: defineAsyncComponent(() => import('./settings/AiTab.vue')) },
     { key: 'trust', label: t('AI trust centre'), perm: 'ai.manage', comp: defineAsyncComponent(() => import('./settings/TrustTab.vue')) },

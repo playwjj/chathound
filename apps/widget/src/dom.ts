@@ -44,3 +44,43 @@ export function linkify(text: string): DocumentFragment {
   if (last < text.length) frag.append(text.slice(last));
   return frag;
 }
+
+const ALLOWED_TAGS = new Set(['P', 'BR', 'STRONG', 'EM', 'CODE', 'PRE', 'UL', 'OL', 'LI', 'H2', 'H3', 'H4', 'H5', 'H6', 'BLOCKQUOTE', 'HR', 'A', 'IMG']);
+
+/**
+ * Article HTML from the server is already escaped Markdown; the widget runs
+ * inside store pages, so it is filtered again: allowed tags only, no
+ * attributes except safe href/src/alt, links open in a new tab.
+ */
+export function sanitizedFragment(html: string): DocumentFragment {
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  const clean = (node: Node, into: Node) => {
+    for (const child of Array.from(node.childNodes)) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        into.appendChild(document.createTextNode(child.textContent ?? ''));
+        continue;
+      }
+      if (child.nodeType !== Node.ELEMENT_NODE) continue;
+      const el = child as Element;
+      if (!ALLOWED_TAGS.has(el.tagName)) {
+        clean(el, into);
+        continue;
+      }
+      let out: HTMLElement;
+      if (el.tagName === 'A') {
+        out = safeLink(el.getAttribute('href') ?? '', '') ?? document.createElement('span');
+      } else if (el.tagName === 'IMG') {
+        const src = el.getAttribute('src') ?? '';
+        if (!/^https:\/\//i.test(src)) continue;
+        out = h('img', { src, alt: el.getAttribute('alt') ?? '', loading: 'lazy' });
+      } else {
+        out = document.createElement(el.tagName.toLowerCase());
+      }
+      clean(el, out);
+      into.appendChild(out);
+    }
+  };
+  const frag = document.createDocumentFragment();
+  clean(doc.body, frag);
+  return frag;
+}

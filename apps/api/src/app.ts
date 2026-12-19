@@ -77,7 +77,7 @@ function compression(req: express.Request, res: express.Response, next: express.
 /** Hashed build assets never change; everything else (index.html, favicon) revalidates quickly. */
 function staticHeaders(res: express.Response, path: string) {
   if (/-[A-Za-z0-9_-]{8,}\.[a-z0-9]+$/i.test(path)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-  else if (path.endsWith('index.html')) res.setHeader('Cache-Control', 'no-cache');
+  else if (/(index\.html|sw\.js|manifest\.webmanifest)$/.test(path)) res.setHeader('Cache-Control', 'no-cache');
 }
 
 /** /v1/docs and /v1/openapi.json need a session or token unless API_DOCS_PUBLIC=true. */

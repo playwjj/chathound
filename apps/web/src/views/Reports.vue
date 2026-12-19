@@ -7,8 +7,9 @@ import { dateTime, usd } from '../format';
 import AiRunDrawer from '../components/AiRunDrawer.vue';
 import TeamReport from './TeamReport.vue';
 import AiQualityReport from './AiQualityReport.vue';
+import LiveReport from './LiveReport.vue';
 
-const tab = ref<'team' | 'ai' | 'quality'>('team');
+const tab = ref<'live' | 'team' | 'ai' | 'quality'>('team');
 function exportCsv() {
   const q = new URLSearchParams({ from: new Date(Date.now() - days.value * 86400_000).toISOString(), ...(session.storeId && { storeId: session.storeId }) });
   window.location.href = `/v1/reports/${tab.value === 'team' ? 'team.csv' : 'ai-runs.csv'}?${q}`;
@@ -41,18 +42,20 @@ const maxTokens = computed(() => Math.max(1, ...(usage.value?.daily ?? []).map((
     <div class="row" style="margin-bottom: 16px">
       <h1 style="margin: 0">{{ t('Reports') }}</h1>
       <el-radio-group v-model="tab" size="small" style="margin-left: 16px">
+        <el-radio-button value="live">{{ t('Live') }}</el-radio-button>
         <el-radio-button value="team">{{ t('Team & satisfaction') }}</el-radio-button>
         <el-radio-button value="ai">{{ t('AI usage & audit') }}</el-radio-button>
         <el-radio-button value="quality">{{ t('AI quality') }}</el-radio-button>
       </el-radio-group>
       <span class="grow" />
-      <el-button v-if="tab !== 'quality'" size="small" style="margin-right: 8px" @click="exportCsv">{{ t('Export CSV') }}</el-button>
-      <el-radio-group v-model="days" size="small" @change="load">
+      <el-button v-if="tab === 'team' || tab === 'ai'" size="small" style="margin-right: 8px" @click="exportCsv">{{ t('Export CSV') }}</el-button>
+      <el-radio-group v-if="tab !== 'live'" v-model="days" size="small" @change="load">
         <el-radio-button :value="7">7 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="30">30 {{ t('days') }}</el-radio-button>
         <el-radio-button :value="90">90 {{ t('days') }}</el-radio-button>
       </el-radio-group>
     </div>
+    <LiveReport v-if="tab === 'live'" />
     <TeamReport v-if="tab === 'team'" :days="days" />
     <AiQualityReport v-if="tab === 'quality'" :days="days" />
     <template v-if="tab === 'ai' && usage">

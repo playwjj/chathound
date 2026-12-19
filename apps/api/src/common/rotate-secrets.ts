@@ -58,6 +58,14 @@ export async function rotateSecrets(db: Database, oldKey: string, newKey: string
       const v = swap('webhooks', w.secret, `Webhook ${w.url}`);
       if (!opts.dryRun) await tx.updateTable('webhooks').set({ secret: v }).where('id', '=', w.id).execute();
     }
+    for (const s of await tx.selectFrom('stores').select(['id', 'name', 'shipment_tracking']).where('shipment_tracking', 'is not', null).execute()) {
+      const v = swap('shipmentTracking', s.shipment_tracking!, `Store ${s.name} shipment tracking key`);
+      if (!opts.dryRun) await tx.updateTable('stores').set({ shipment_tracking: v }).where('id', '=', s.id).execute();
+    }
+    for (const a of await tx.selectFrom('app_settings').select(['name', 'value']).where('name', '=', 'vapid_keys').execute()) {
+      const v = swap('pushKeys', a.value, 'Push (VAPID) keys');
+      if (!opts.dryRun) await tx.updateTable('app_settings').set({ value: v }).where('name', '=', a.name).execute();
+    }
     for (const s of await tx.selectFrom('stores').select(['id', 'name', 'ai_settings']).execute()) {
       if (!s.ai_settings) continue;
       const settings = (typeof s.ai_settings === 'string' ? JSON.parse(s.ai_settings) : s.ai_settings) as Record<string, { apiKey?: string | null } | null>;

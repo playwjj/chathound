@@ -46,12 +46,12 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome). T
 ## Features
 
 - **Unified inbox** — email (IMAP polling or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
-- **Agent console** — saved views, ⌘K command palette, notification center, keyboard shortcuts, getting-started checklist, presence and auto-assignment
+- **Agent console** — copilot panel (order and shipment alerts, repeat-contact / low-rating / SLA hints, suggested canned responses and articles), saved views, ⌘K command palette, notification center with push notifications, conversation participants and a Watching folder, keyboard shortcuts, getting-started checklist, presence and auto-assignment
 - **Customer sidebar** — profile, orders, tracking links (carrier recognised when the store gives only a number) and live shipment status (17TRACK / AfterShip, your own key), custom attributes, conversation history; widget order lookup, signed visitor identity and return/exchange requests
 - **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog
 - **Knowledge base & help center** — policies, FAQ and product catalog with RAG retrieval (keyword fallback when embeddings are unavailable); publish articles to a public help center at `/help/<address>` and have the widget suggest them before a chat starts (per language), with views, votes, chats-avoided counts, searches with no results and AI-drafted articles for them
 - **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
-- **Operations** — automation rules (including order-amount routing and custom-attribute conditions/actions), attribute filters in views, business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
+- **Operations** — automation rules (including order-amount routing and custom-attribute conditions/actions), attribute filters in views, business hours, SLA targets with auto-escalation, CSAT surveys, live dashboard, team and AI reports
 - **History import** — MBOX, generic CSV/JSON, and Help Scout / Gorgias exports: their report & analytics CSV columns are recognised, and API JSON (Help Scout threads, Gorgias messages, internal notes included) imports full thread history. Note their UI CSV exports contain no message bodies (Gorgias analytics has public message text); attachment files are not in those exports, so file names are noted in the message. Imports trigger no AI, automation or mail, and re-running a file skips what is already there
 - **Platform** — English/Chinese UI, dark mode, store-scoped agents, two-factor sign-in, audit log, webhooks, API tokens, S3-compatible attachment storage, Prometheus metrics, single Docker image + compose
 
@@ -112,6 +112,10 @@ Create a widget channel and paste the snippet it gives you before `</body>` in y
 ```
 
 The channel page has one-click install tabs: **Shopify** (Custom liquid / app-embed snippet, no app install) and **WooCommerce** (single-file plugin in [`integrations/woocommerce/`](integrations/woocommerce/) — upload, activate, paste your ChatHound URL + channel key under Settings → ChatHound).
+
+**Page-specific greetings**: in the channel settings, add "path contains" / "path starts with" rules to greet visitors differently on, say, product pages; the first matching rule wins.
+
+**Push notifications** (Profile → Push notifications) need the console served over HTTPS. Only the conversation number is sent, and only to browser push services.
 
 **Verified visitors**: on the channel's *Identity verification* tab, generate a secret. The store page then signs the logged-in customer: `identifierHash = HMAC-SHA256(secret, "<lowercased email>:<expires>")`, set as `window.ChatHoundSettings = { identity: { email, expires, identifierHash } }` before the snippet (the tab has a ready Shopify Liquid version; the WooCommerce plugin does it when you paste the secret). Signed visitors are treated as verified customers; anything else stays an unverified claim.
 

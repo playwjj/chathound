@@ -1,4 +1,5 @@
 import { reactive } from 'vue';
+import { disablePush } from './push';
 import { api } from './api';
 
 export interface Me {
@@ -62,6 +63,7 @@ export function can(permission: string): boolean {
 }
 
 export async function logout() {
+  await disablePush().catch(() => {});
   await api.post('/auth/logout').catch(() => {});
   session.me = null;
 }

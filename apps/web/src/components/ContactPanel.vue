@@ -1,16 +1,17 @@
 <script setup lang="ts">
+import CopilotCard from './CopilotCard.vue';
 import { onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Refresh, CircleCheck, Warning, Link } from '@element-plus/icons-vue';
 import { api, errorText } from '../api';
-import { can } from '../session';
+import { can, session } from '../session';
 import { t } from '../i18n';
 import { dateTime, money, timeAgo, usd } from '../format';
 import AttributeList, { type AttributeDef } from './AttributeList.vue';
 
 const props = defineProps<{ conversation: any }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; insertMacro: [id: string]; insertText: [text: string] }>();
 const router = useRouter();
 
 const customer = ref<any>(null);
@@ -34,6 +35,37 @@ async function saveAttribute(target: 'conversation' | 'customer', key: string, v
       const r = await api.put(`/customers/${customer.value.id}/attributes`, { values: { [key]: value } });
       customer.value.customAttributes = r.customAttributes;
     }
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+// --- participants (followers of this conversation)
+const participants = ref<Array<{ id: string; name: string }>>([]);
+const directory = ref<Array<{ id: string; displayName: string }>>([]);
+const following = () => participants.value.some((p) => p.id === session.me?.id);
+async function loadParticipants() {
+  participants.value = await api.get(`/conversations/${props.conversation.id}/participants`).catch(() => []);
+}
+async function toggleFollow() {
+  try {
+    participants.value = following()
+      ? await api.del(`/conversations/${props.conversation.id}/participants/me`)
+      : await api.post(`/conversations/${props.conversation.id}/participants`, { userId: 'me' });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+async function addParticipant(userId: string) {
+  if (!userId) return;
+  try {
+    participants.value = await api.post(`/conversations/${props.conversation.id}/participants`, { userId });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+async function removeParticipant(userId: string) {
+  try {
+    participants.value = await api.del(`/conversations/${props.conversation.id}/participants/${userId}`);
   } catch (e) {
     ElMessage.error(errorText(e));
   }
@@ -107,6 +139,8 @@ async function load() {
   cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
   csat.value = await api.get(`/conversations/${props.conversation.id}/csat`).catch(() => []);
   void loadShipments();
+  void loadParticipants();
+  if (!directory.value.length) directory.value = await api.get('/users/directory').catch(() => []);
 }
 /** Live parcel status per tracking number (when a tracking service is set up). */
 const shipments = ref<Record<string, any>>({});
@@ -173,12 +207,22 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
         <div v-for="i in customer.identities.filter((x: any) => x.kind === 'email_claim')" :key="i.value" class="muted small">{{ t('Left email (unverified)') }}: {{ i.value }}</div>
       </div>
 
+      <CopilotCard :conversation-id="conversation.id" :last-message-at="conversation.lastMessageAt" @insert-macro="emit('insertMacro', $event)" @insert-text="emit('insertText', $event)" />
       <el-collapse v-model="open">
         <el-collapse-item :title="t('Conversation')" name="conv">
           <div class="kv"><span>{{ t('Priority') }}</span>
             <el-select :model-value="conversation.priority" size="small" style="width: 110px" :disabled="!can('inbox.manage')" @update:model-value="setPriority($event as string)">
               <el-option v-for="p in ['low', 'normal', 'high', 'urgent']" :key="p" :label="t(`priority.${p}`)" :value="p" />
             </el-select>
+          </div>
+          <div class="kv parts"><span>{{ t('Participants') }}</span>
+            <span class="plist">
+              <el-tag v-for="p in participants" :key="p.id" size="small" :closable="p.id === session.me?.id || can('inbox.manage')" @close="removeParticipant(p.id)">{{ p.name }}</el-tag>
+              <el-button size="small" text @click="toggleFollow">{{ following() ? t('Unfollow') : t('Follow') }}</el-button>
+              <el-select v-if="can('inbox.reply')" model-value="" size="small" filterable :placeholder="t('Add')" style="width: 90px" @update:model-value="addParticipant($event as string)">
+                <el-option v-for="a in directory.filter((d) => !participants.some((p) => p.id === d.id))" :key="a.id" :label="a.displayName" :value="a.id" />
+              </el-select>
+            </span>
           </div>
           <div class="kv"><span>{{ t('Intent') }}</span><span>{{ conversation.intent ? t(`intent.${conversation.intent}`) : '—' }}</span></div>
           <div class="kv"><span>{{ t('AI tier') }}</span><span><span v-if="conversation.aiTier" class="pill" :class="conversation.aiTier.toLowerCase()">{{ conversation.aiTier }}</span><span v-else>—</span>
@@ -271,6 +315,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
 </template>
 
 <style scoped>
+.plist { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; }
 .ship { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px 20px; }
 .panel { width: 300px; border-left: 1px solid var(--ch-border); background: var(--ch-surface); overflow: auto; flex-shrink: 0; padding: 0 14px 20px; }
 .who { padding: 16px 0 10px; border-bottom: 1px solid var(--ch-border); }

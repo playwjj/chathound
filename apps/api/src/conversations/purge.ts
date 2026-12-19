@@ -21,6 +21,7 @@ export async function purgeConversations(trx: Transaction<DB>, convIds: string[]
   counts.messages = Number((await trx.deleteFrom('messages').where('conversation_id', 'in', convIds).executeTakeFirst()).numDeletedRows);
   counts.aiRuns = Number((await trx.deleteFrom('ai_runs').where('conversation_id', 'in', convIds).executeTakeFirst()).numDeletedRows);
   await trx.deleteFrom('conversation_tags').where('conversation_id', 'in', convIds).execute();
+  await trx.deleteFrom('conversation_participants').where('conversation_id', 'in', convIds).execute();
   await trx.deleteFrom('attribute_index').where('target', '=', 'conversation').where('record_id', 'in', convIds).execute();
   await trx.deleteFrom('csat_surveys').where('conversation_id', 'in', convIds).execute();
   await trx.deleteFrom('notifications').where('conversation_id', 'in', convIds).execute();

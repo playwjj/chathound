@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { normaliseGreetingRules, type GreetingRule } from '../widget/greeting-rules.js';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
 import type { Selectable } from 'kysely';
@@ -39,6 +40,8 @@ export interface WidgetChannelSettings {
   returnRequests: boolean;
   /** Suggest published help articles before (and while) the visitor writes. */
   articleSuggestions: boolean;
+  /** Different greetings on matching pages (first match wins; evaluated in the widget). */
+  greetingRules: GreetingRule[];
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null, imap: null };
@@ -51,6 +54,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetChannelSettings = {
   offlineMode: 'message',
   returnRequests: true,
   articleSuggestions: true,
+  greetingRules: [],
 };
 
 export function storeView(s: Selectable<StoresTable>) {
@@ -224,6 +228,11 @@ export class StoresService {
       if (!['left', 'right'].includes(s.position)) throw invalid('Position is left or right');
       if (!Array.isArray(s.allowedOrigins)) throw invalid('allowedOrigins is a list');
       s.allowedOrigins = s.allowedOrigins.map((o) => String(o).replace(/\/+$/, ''));
+      try {
+        s.greetingRules = normaliseGreetingRules(s.greetingRules);
+      } catch (e) {
+        throw invalid((e as Error).message);
+      }
     }
     return out;
   }

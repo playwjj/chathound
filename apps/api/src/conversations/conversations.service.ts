@@ -103,6 +103,8 @@ export interface ListQuery {
   needsHuman?: boolean;
   /** Conversations with a note mentioning this user ('me' or a user id). */
   mentioned?: string;
+  /** Conversations this user follows ('me' or a user id). */
+  participant?: string;
   q?: string;
   /** Custom attribute conditions, all must match. */
   attributes?: AttrCondition[];
@@ -190,6 +192,10 @@ export class ConversationsService {
         'in',
         this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${uid.replace(/[^A-Z0-9]/gi, '')}"%`),
       );
+    }
+    if (q.participant) {
+      const uid = q.participant === 'me' ? (actor.userId ?? '-') : q.participant;
+      query = query.where('conversations.id', 'in', this.db.selectFrom('conversation_participants').select('conversation_id').where('user_id', '=', uid));
     }
     if (q.tag) {
       query = query.where('conversations.id', 'in', this.db.selectFrom('conversation_tags').select('conversation_id').where('tag', '=', q.tag));
@@ -314,7 +320,7 @@ export class ConversationsService {
     if (storeId) base = base.where('store_id', '=', storeId);
     if (storeIds) base = base.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
     const count = (qb: typeof base) => qb.select((eb) => eb.fn.countAll<number>().as('n')).executeTakeFirstOrThrow();
-    const [rows, mine, unassigned, needsHuman, mentions] = await Promise.all([
+    const [rows, mine, unassigned, needsHuman, mentions, watching] = await Promise.all([
       base.select(['status', (eb) => eb.fn.countAll<number>().as('n')]).groupBy('status').execute(),
       count(base.where('assignee_id', '=', actor.userId ?? '-').where('status', 'in', ['open', 'pending'])),
       count(base.where('assignee_id', 'is', null).where('status', '=', 'open')),
@@ -324,9 +330,11 @@ export class ConversationsService {
           .where('status', 'in', ['open', 'pending'])
           .where('id', 'in', this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${(actor.userId ?? '-').replace(/[^A-Z0-9]/gi, '')}"%`)),
       ),
+      count(base.where('status', 'in', ['open', 'pending']).where('id', 'in', this.db.selectFrom('conversation_participants').select('conversation_id').where('user_id', '=', actor.userId ?? '-'))),
     ]);
     return {
       mentions: Number(mentions.n),
+      watching: Number(watching.n),
       byStatus: Object.fromEntries(STATUSES.map((s) => [s, Number(rows.find((r) => r.status === s)?.n ?? 0)])),
       mine: Number(mine.n),
       unassigned: Number(unassigned.n),

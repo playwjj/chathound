@@ -7,6 +7,7 @@ import { Type } from 'class-transformer';
 import { IsDate, IsOptional, IsString } from 'class-validator';
 import { RequirePermissions } from '../auth/decorators.js';
 import { ReportsService } from './reports.service.js';
+import { LiveReportService } from './live.js';
 import { AccessService } from '../auth/access.service.js';
 import { CurrentActor, type Actor } from '../auth/actor.js';
 
@@ -30,7 +31,14 @@ export class ReportsController {
     private readonly reports: ReportsService,
     private readonly runs: AiRunsService,
     private readonly access: AccessService,
+    private readonly liveReport: LiveReportService,
   ) {}
+
+  /** Right now: agents, queue, SLA, today's totals (store time zone with a storeId). */
+  @Get('live')
+  live(@CurrentActor() actor: Actor, @Query() q: RangeQuery) {
+    return this.liveReport.live(this.access.scope(actor, q.storeId));
+  }
 
   /** Period plus the stores this actor may report on. */
   private range(actor: Actor, q: RangeQuery) {

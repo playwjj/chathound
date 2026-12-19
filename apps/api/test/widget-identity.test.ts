@@ -133,6 +133,10 @@ describe('widget identity verification', () => {
     const f = await visitor();
     assert.equal((await f.identify({ customAttributes: { plan: 'gold' } })).status, 422);
     assert.equal((await f.identify({ customAttributes: { shoe_size: 'big' } })).status, 422);
+    // A refused attribute fails the whole call before anything changes: the visitor stays anonymous.
+    const refused = await f.identify({ ...signed('fay@example.com'), customAttributes: { plan: 'gold' } });
+    assert.equal(refused.status, 422);
+    assert.equal((await c.get(`/v1/customers?storeId=${storeId}&q=fay@example.com`)).body.data.length, 0, 'not verified or created');
     const ok = await f.identify({ ...signed('fay@example.com'), customAttributes: { shoe_size: 42 } });
     assert.equal(ok.status, 200, JSON.stringify(ok.body));
     const fay = (await c.get(`/v1/customers?storeId=${storeId}&q=fay@example.com`)).body.data[0];

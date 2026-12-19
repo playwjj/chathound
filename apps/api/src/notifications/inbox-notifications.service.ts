@@ -2,6 +2,8 @@ import { Inject, Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { AccessService } from '../auth/access.service.js';
 import { notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
+import { PushService } from './push.service.js';
+import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
 import { EventBus, type HelpdeskEvent } from '../events/event-bus.js';
 
@@ -21,6 +23,8 @@ export class InboxNotificationsService implements OnModuleInit {
     @Inject(DATABASE) private readonly db: Database,
     private readonly bus: EventBus,
     private readonly access: AccessService,
+    private readonly push: PushService,
+    @Inject(APP_CONFIG) private readonly config: AppConfig,
   ) {}
 
   onModuleInit() {
@@ -38,7 +42,8 @@ export class InboxNotificationsService implements OnModuleInit {
       await this.add(d.assigneeId, 'assign', e, d.by ?? '');
     } else if (e.type === 'message.created' && d.direction === 'in' && d.kind === 'message') {
       const conv = await this.db.selectFrom('conversations').select(['assignee_id']).where('id', '=', e.conversationId).executeTakeFirst();
-      if (conv?.assignee_id) await this.add(conv.assignee_id, 'reply', e, '');
+      const followers = (await this.db.selectFrom('conversation_participants').select('user_id').where('conversation_id', '=', e.conversationId).execute()).map((p) => p.user_id);
+      for (const u of new Set([...(conv?.assignee_id ? [conv.assignee_id] : []), ...followers])) await this.add(u, 'reply', e, '');
     } else if (e.type === 'conversation.sla_breached') {
       const conv = await this.db.selectFrom('conversations').select(['assignee_id', 'team_id']).where('id', '=', e.conversationId).executeTakeFirst();
       if (conv?.assignee_id) await this.add(conv.assignee_id, 'sla', e, '');
@@ -85,6 +90,11 @@ export class InboxNotificationsService implements OnModuleInit {
       .values({ id: newId(), user_id: userId, kind, conversation_id: e.conversationId, message_id: e.messageId ?? null, actor_name: actorName.slice(0, 120), text, read_at: null, created_at: now })
       .execute();
     this.ping(userId, e);
+    // Push carries no message text or customer details: only what happened and where.
+    const title = { mention: 'You were mentioned', assign: 'Assigned to you', reply: 'New message', sla: 'SLA breached' }[kind];
+    void this.push
+      .send(userId, { title, body: `#${conv.number}${actorName && kind !== 'reply' ? ` · ${actorName.slice(0, 60)}` : ''}`, url: `${this.config.publicUrl}/inbox/${e.conversationId}`, tag: `c${conv.number}` })
+      .catch(() => undefined);
   }
 
   /** Tells that agent's open consoles to refresh the bell. */

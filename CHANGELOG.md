@@ -2,6 +2,19 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
+## 2.2.0 — 2026-12-19
+
+The agent's workbench: less looking things up, less waiting, fewer misses.
+
+- **Copilot panel**: the conversation sidebar now opens with what matters for this conversation — the order was cancelled or refunded, hasn't shipped after N days, the parcel is delivered but the customer is still asking, a shipment problem or a parcel with no scan for days; the customer's 3rd conversation this week, a low rating last time, the SLA is breached or due soon. Below that: up to three canned responses and help articles that fit the latest message, each one click to insert. Rules only — no model call and no cost.
+- **Live dashboard** (Reports → Live): who is signed in and online, open conversations and replies today per agent; unassigned and waiting conversations, the longest wait, needs-human; SLA breached and due within 30 minutes; today's new and resolved conversations, AI auto-replies and their share, median first response — "today" in the store's time zone. Refreshes every 15 seconds.
+- **Conversation participants**: follow a conversation (or add a colleague) from the sidebar and get its new-message notifications without owning it; people you @mention in a note join automatically. The new **Watching** folder lists what you follow. Only agents with access to the store can be added.
+- **Push notifications**: turn them on per device under Profile and get mentions, assignments, new messages (yours or followed) and SLA breaches even with the console closed. Notifications show the conversation number only — never the message or the customer's details. Sending goes only to the browsers' push services (Google, Mozilla, Apple, Microsoft); signing out turns them off on that device.
+- **Page-specific greetings**: the website chat can greet differently by page — "path contains" or "path starts with" rules (e.g. `/products/` → "Questions about this product?"), first match wins, everything else keeps the normal greeting.
+- Fixes from 2.1.0: a signed identify call carrying a field visitors may not set is now refused *before* anything changes (it used to verify the visitor and then report an error); links between articles inside the chat widget stay plain text when the help center is off instead of pointing into the console. `rotate-secrets` now also re-encrypts the shipment-status key.
+
+Upgrading: migrations run on start (two new tables: conversation participants and push subscriptions). Push needs the console on HTTPS. Nothing else to configure.
+
 ## 2.1.0 — 2026-12-19
 
 Putting 2.0 to work.

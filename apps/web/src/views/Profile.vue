@@ -9,6 +9,31 @@ import { ref } from 'vue';
 import { ElMessageBox } from 'element-plus';
 import { loadSession } from '../session';
 import TwoFactorSetup from '../components/TwoFactorSetup.vue';
+import { disablePush, enablePush, pushEnabled, pushSupported } from '../push';
+import { onMounted } from 'vue';
+
+const push = ref(false);
+const pushBusy = ref(false);
+onMounted(async () => {
+  push.value = await pushEnabled().catch(() => false);
+});
+async function setPush(on: boolean) {
+  pushBusy.value = true;
+  try {
+    if (on) {
+      const r = await enablePush();
+      if (r === 'denied') ElMessage.warning(t('The browser blocked notifications for this site. Allow them in the site settings, then try again.'));
+      push.value = r === 'on';
+    } else {
+      await disablePush();
+      push.value = false;
+    }
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    pushBusy.value = false;
+  }
+}
 
 const settingUp = ref(false);
 async function refresh2fa() {
@@ -81,6 +106,12 @@ async function changePassword() {
       <el-checkbox :model-value="session.me?.notifications?.emailOnMention" :disabled="!session.me?.email" @update:model-value="setNotify('emailOnMention', !!$event)">{{ t('When someone @mentions me in a note') }}</el-checkbox>
       <br />
       <el-checkbox :model-value="session.me?.notifications?.emailOnAssign" :disabled="!session.me?.email" @update:model-value="setNotify('emailOnAssign', !!$event)">{{ t('When a conversation is assigned to me') }}</el-checkbox>
+    </div>
+    <div class="card" style="max-width: 520px; margin-top: 16px">
+      <h3 style="margin-top: 0">{{ t('Push notifications') }}</h3>
+      <p class="muted small">{{ t('Mentions, assignments, new messages in conversations you own or follow, and SLA breaches pop up on this device even when the console is closed. They show the conversation number only, never the message.') }}</p>
+      <el-switch v-if="pushSupported()" :model-value="push" :loading="pushBusy" :active-text="t('On this device')" @update:model-value="setPush(!!$event)" />
+      <p v-else class="muted small">{{ t('This browser cannot receive push notifications here (they need HTTPS and a supporting browser).') }}</p>
     </div>
     <div v-if="session.me?.twoFactor && session.me.twoFactor.policy !== 'off'" class="card" style="max-width: 520px; margin-top: 16px">
       <h3 style="margin-top: 0">{{ t('Two-factor sign-in') }}</h3>

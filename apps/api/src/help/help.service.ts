@@ -21,6 +21,12 @@ export interface HelpCenterSettings {
 export const DEFAULT_HELP_CENTER: HelpCenterSettings = { enabled: false, title: '', intro: '', color: '#4f46e5', contactUrl: '' };
 
 export type HelpSource = 'help' | 'widget';
+/** "zh-CN" → "zh-cn"; anything that is not a language tag → null. */
+export function normLang(raw: unknown): string | null {
+  const v = typeof raw === 'string' ? raw.trim().toLowerCase().replace('_', '-') : '';
+  return /^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(v) ? v : null;
+}
+
 /**
  * A search term worth keeping for the report, or null. Terms that look like
  * personal data (an email address, an order or phone number) are dropped.
@@ -130,13 +136,28 @@ export class HelpCenterService {
     return { id: s.id, slug: s.help_slug!, language: s.default_language, ...settings, title: settings.title || s.name };
   }
 
-  private published(storeId: string) {
-    return this.db.selectFrom('kb_articles').where('store_id', '=', storeId).where('is_public', '=', 1).where('is_active', '=', 1).where('slug', 'is not', null);
+  /** Published articles; with a language, those in it (or its base language) and those for any language. */
+  private published(storeId: string, lang?: string | null) {
+    let q = this.db.selectFrom('kb_articles').where('store_id', '=', storeId).where('is_public', '=', 1).where('is_active', '=', 1).where('slug', 'is not', null);
+    const l = normLang(lang);
+    if (l) {
+      const baseLang = l.split('-')[0]!;
+      q = q.where((eb) => eb.or([eb('language', 'is', null), eb('language', '=', l), eb('language', '=', baseLang), eb('language', 'like', `${baseLang}-%`)]));
+    }
+    return q;
+  }
+
+  /** Languages with published articles (for the help center's language switch). */
+  async languages(storeId: string): Promise<string[]> {
+    const rows = await this.published(storeId).select('language').distinct().where('language', 'is not', null).execute();
+    return rows.map((r) => r.language!).sort();
   }
 
   /** All published articles, grouped by category (uncategorised last), most viewed first within a group. */
-  async catalog(storeId: string) {
-    const rows = await this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).orderBy('title').limit(1000).execute();
+  async catalog(storeId: string, lang?: string | null) {
+    let rows = await this.published(storeId, lang).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).orderBy('title').limit(1000).execute();
+    // Nothing in that language: show everything rather than an empty page.
+    if (!rows.length && lang) rows = await this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).orderBy('title').limit(1000).execute();
     const views = await this.viewCounts(storeId, rows.map((r) => r.id));
     const groups = new Map<string, PublicArticle[]>();
     for (const r of rows.sort((a, b) => (views.get(b.id) ?? 0) - (views.get(a.id) ?? 0))) {
@@ -148,8 +169,9 @@ export class HelpCenterService {
   }
 
   /** Most viewed in the last 30 days (for the widget's "popular" list before the visitor types). */
-  async popular(storeId: string, limit = 5) {
-    const rows = await this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).limit(500).execute();
+  async popular(storeId: string, limit = 5, lang?: string | null) {
+    let rows = await this.published(storeId, lang).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).limit(500).execute();
+    if (!rows.length && lang) rows = await this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).limit(500).execute();
     const views = await this.viewCounts(storeId, rows.map((r) => r.id));
     return rows
       .sort((a, b) => (views.get(b.id) ?? 0) - (views.get(a.id) ?? 0) || a.title.localeCompare(b.title))
@@ -172,19 +194,27 @@ export class HelpCenterService {
   }
 
   /** Published articles matching a query (same retrieval as the AI, restricted to public articles). */
-  async search(storeId: string, q: string, limit = 8): Promise<PublicArticle[]> {
+  async search(storeId: string, q: string, limit = 8, lang?: string | null): Promise<PublicArticle[]> {
+    if (lang) {
+      const inLang = await this.searchIn(storeId, q, limit, lang);
+      return inLang.length ? inLang : this.searchIn(storeId, q, limit, null);
+    }
+    return this.searchIn(storeId, q, limit, null);
+  }
+
+  private async searchIn(storeId: string, q: string, limit: number, lang: string | null): Promise<PublicArticle[]> {
     const query = q.trim().slice(0, 300);
     if (!query) return [];
     const { hits } = await this.kb.search(storeId, query, { limit: limit * 3, publicOnly: true });
     const ids = [...new Set(hits.map((h) => h.articleId))].slice(0, limit);
     let rows: ArticleRow[] = ids.length
-      ? await this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).where('id', 'in', ids).execute()
+      ? await this.published(storeId, lang).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).where('id', 'in', ids).execute()
       : [];
     rows = ids.map((id) => rows.find((r) => r.id === id)).filter((r): r is NonNullable<typeof r> => !!r);
     // Retrieval needs whole words; a title prefix ("retu") should still find "Returns".
     if (rows.length < limit && query.length >= 2) {
       const like = `%${query.replace(/[%_\\]/g, '\\$&')}%`;
-      const more = await this.published(storeId)
+      const more = await this.published(storeId, lang)
         .select(['id', 'slug', 'title', 'category', 'body', 'updated_at'])
         .where('title', 'like', like)
         .limit(limit)
@@ -195,16 +225,16 @@ export class HelpCenterService {
   }
 
   async article(storeId: string, ref: { slug?: string; id?: string }) {
-    let q = this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']);
+    let q = this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at', 'language']);
     q = ref.id ? q.where('id', '=', ref.id) : q.where('slug', '=', ref.slug ?? '');
     const a = await q.executeTakeFirst();
     if (!a) throw notFound('Article');
-    return { ...publicArticle(a), body: a.body };
+    return { ...publicArticle(a), body: a.body, language: a.language ?? null };
   }
 
   /** Other published articles in the same category. */
-  async related(storeId: string, articleId: string, category: string | null, limit = 5) {
-    let q = this.published(storeId).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).where('id', '!=', articleId);
+  async related(storeId: string, articleId: string, category: string | null, limit = 5, lang?: string | null) {
+    let q = this.published(storeId, lang).select(['id', 'slug', 'title', 'category', 'body', 'updated_at']).where('id', '!=', articleId);
     q = category ? q.where('category', '=', category) : q.where('category', 'is', null);
     return (await q.orderBy('title').limit(limit).execute()).map(publicArticle);
   }

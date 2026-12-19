@@ -48,6 +48,9 @@ button{font:inherit;color:inherit}
 .f{border-top:1px solid var(--bd);padding:8px 14px}
 .f .lk{color:var(--mu);font-size:12px;text-align:left}
 .fs{display:grid;gap:6px;margin-top:8px}
+.fs select{font:inherit;color:var(--fg);background:var(--sf);border:1px solid var(--bd);border-radius:10px;padding:8px 10px;width:100%}
+.fs .cb{display:flex;gap:8px;align-items:center;font-size:13px}
+.fs .cb input{width:auto;margin:0}
 .rf{flex:1;overflow:auto;padding:14px;display:grid;gap:8px;align-content:start}
 .rf h3{margin:0;font-size:15px}
 .rf label{display:grid;gap:4px;font-size:12px;color:var(--mu)}

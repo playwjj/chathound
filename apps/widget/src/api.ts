@@ -8,7 +8,17 @@ export interface WidgetConfig {
   returnRequests?: boolean;
   /** Published help articles exist and suggestions are on. */
   articles?: boolean;
+  /** Customer attributes visitors may fill in, shown in the contact form. */
+  contactFields?: ContactField[];
   online: boolean;
+}
+
+export interface ContactField {
+  key: string;
+  label: string;
+  type: 'text' | 'number' | 'date' | 'list' | 'checkbox' | 'link';
+  options: string[];
+  description: string | null;
 }
 
 export interface HelpArticle {

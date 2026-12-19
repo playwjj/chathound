@@ -82,8 +82,14 @@ export class WidgetService {
     const published =
       settings.articleSuggestions !== false &&
       !!(await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', channel.store_id).where('is_public', '=', 1).where('is_active', '=', 1).limit(1).executeTakeFirst());
+    // Customer attributes the store lets visitors fill in: extra fields in the contact form.
+    const contactFields = (await this.attributes.list('customer'))
+      .filter((d) => d.visitorEditable)
+      .slice(0, 6)
+      .map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, description: d.description }));
     return {
       storeName: store.name,
+      contactFields,
       color: settings.color,
       position: settings.position,
       greeting: settings.greeting,

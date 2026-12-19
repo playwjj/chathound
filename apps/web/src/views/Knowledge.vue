@@ -18,7 +18,8 @@ const page = ref(1);
 const mode = ref<'embedding' | 'keyword'>('keyword');
 const unindexed = ref(0);
 const editing = ref<any>(null);
-const form = reactive({ title: '', body: '', isActive: true, isPublic: false, category: '', slug: '' });
+const form = reactive({ title: '', body: '', isActive: true, isPublic: false, category: '', slug: '', language: '' });
+const LANGS = ['en', 'de', 'fr', 'es', 'it', 'nl', 'pt', 'ja', 'ko', 'zh-cn', 'zh-tw'];
 const published = ref('');
 const help = ref<{ enabled: boolean; url: string | null } | null>(null);
 const categories = ref<string[]>([]);
@@ -90,6 +91,7 @@ function edit(row?: any) {
   editing.value = row ?? {};
   form.title = row?.title ?? '';
   form.body = row?.body ?? '';
+  form.language = row?.language ?? '';
   form.isActive = row?.isActive ?? true;
   form.isPublic = row?.isPublic ?? false;
   form.category = row?.category ?? '';
@@ -101,7 +103,7 @@ function publicUrl(row: any) {
 }
 async function save() {
   try {
-    const body = { title: form.title, body: form.body, isActive: form.isActive, ...(canPublish.value && { isPublic: form.isPublic, category: form.category, ...(form.slug && { slug: form.slug }) }) };
+    const body = { title: form.title, body: form.body, isActive: form.isActive, ...(canPublish.value && { isPublic: form.isPublic, category: form.category, language: form.language || null, ...(form.slug && { slug: form.slug }) }) };
     if (editing.value.id) await api.patch(`/kb/articles/${editing.value.id}`, body);
     else await api.post('/kb/articles', { ...body, storeId: session.storeId });
     editing.value = null;
@@ -217,6 +219,11 @@ async function test() {
             </el-form-item>
             <el-form-item :label="t('Address (optional)')" class="grow">
               <el-input v-model="form.slug" :placeholder="t('Made from the title')" />
+            </el-form-item>
+            <el-form-item :label="t('Language')" style="width: 150px">
+              <el-select v-model="form.language" filterable allow-create clearable :placeholder="t('Any')">
+                <el-option v-for="l in LANGS" :key="l" :value="l" :label="l" />
+              </el-select>
             </el-form-item>
           </div>
           <el-alert v-if="form.isPublic && help && !help.enabled" type="info" :closable="false" show-icon :title="t('The help center is off: published articles show in the chat widget only. Turn it on in Settings → Help center.')" />

@@ -21,6 +21,11 @@ describe('markdown and slugs', () => {
     assert.doesNotMatch(html, /<img/);
     assert.match(html, /<a href="https:\/\/shop.test\/returns" rel="noopener nofollow" target="_blank">ok<\/a>/);
     assert.equal(excerpt('## Title\n\nSome **bold** [link](https://x.test) text.'), 'Title Some bold link text.');
+    const rel = renderMarkdown('[Shipping](shipping-times) [Top](#top) [Home](/help/hound) [bad](java:script) [up](../x)');
+    assert.match(rel, /<a href="shipping-times">Shipping<\/a>/);
+    assert.match(rel, /<a href="#top">Top<\/a>/);
+    assert.match(rel, /<a href="\/help\/hound">Home<\/a>/);
+    assert.doesNotMatch(rel, /java:script|\.\.\/x/);
   });
 
   it('slugs from titles, id fallback for CJK', () => {
@@ -192,5 +197,37 @@ describe('public help center and widget self-service', () => {
     assert.equal(d.body.title, 'About gift cards');
     assert.match(d.body.body, /## gift cards/);
     assert.equal((await c.get(`/v1/kb/articles?storeId=${storeId}`)).body.total, count, 'nothing saved');
+  });
+
+  it('articles have a language: the help center switches, the widget suggests in the visitor’s language', async () => {
+    assert.equal((await c.post('/v1/kb/articles', { storeId, title: 'x', body: 'y', language: 'not a lang' })).status, 422);
+    const de = (await c.post('/v1/kb/articles', { storeId, title: 'Rücksendungen', body: 'Rücksendung innerhalb von 30 Tagen.', isPublic: true, category: 'Bestellungen', language: 'DE' })).body;
+    assert.equal(de.language, 'de');
+    await drain(app);
+    const pub = new Client(base);
+    const home = (await pub.get('/help/hound')).body;
+    assert.match(home, /<nav class="langs">.*hreflang="de">Deutsch<\/a>/);
+    assert.doesNotMatch(home, /Rücksendungen/, 'default language page leaves German out');
+    const german = (await pub.get('/help/hound?lang=de')).body;
+    assert.match(german, /<html lang="de">/);
+    assert.match(german, /Rücksendungen/);
+    assert.match(german, /Returns and exchanges/, 'articles for any language stay');
+    assert.match(german, /name="lang" value="de"/);
+    const page = (await pub.get(`/help/hound/a/${de.slug}`)).body;
+    assert.match(page, /<html lang="de">/);
+    assert.match(page, /"inLanguage":"de"/);
+    await c.patch(`/v1/channels/${widget.id}`, { settings: { articleSuggestions: true } });
+    const w = (lang: string) => pub.req('GET', `/v1/widget/${widget.publicKey}/articles?lang=${lang}`).then((r) => r.body.articles.map((a: any) => a.title));
+    assert.ok((await w('de-AT')).includes('Rücksendungen'));
+    assert.ok(!(await w('en-US')).includes('Rücksendungen'));
+    await c.patch(`/v1/kb/articles/${de.id}`, { language: null });
+    assert.equal((await c.get(`/v1/kb/articles/${de.id}`)).body.language, null);
+  });
+
+  it('the widget config lists visitor-editable customer attributes as contact fields', async () => {
+    await c.post('/v1/attributes', { appliesTo: 'customer', key: 'shoe_size', label: 'Shoe size', type: 'number', visitorEditable: true });
+    await c.post('/v1/attributes', { appliesTo: 'customer', key: 'vip', label: 'VIP', type: 'checkbox' });
+    const cfg = (await new Client(base).get(`/v1/widget/${widget.publicKey}/config`)).body;
+    assert.deepEqual(cfg.contactFields, [{ key: 'shoe_size', label: 'Shoe size', type: 'number', options: [], description: null }]);
   });
 });

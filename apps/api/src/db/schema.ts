@@ -382,6 +382,7 @@ export interface KbArticlesTable {
   is_public: Generated<Bool>;
   slug: Generated<string | null>;
   category: Generated<string | null>;
+  language: Generated<string | null>;
   indexed_at: Ts | null;
   created_by: string | null;
   created_at: Ts;

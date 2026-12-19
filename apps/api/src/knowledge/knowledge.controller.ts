@@ -28,6 +28,7 @@ class ArticleDto {
   @ApiPropertyOptional({ description: HELP_FIELDS.isPublic }) @IsOptional() @IsBoolean() isPublic?: boolean;
   @ApiPropertyOptional({ description: HELP_FIELDS.slug }) @IsOptional() @IsString() @MaxLength(120) slug?: string;
   @ApiPropertyOptional({ description: HELP_FIELDS.category }) @IsOptional() @IsString() @MaxLength(120) category?: string;
+  @ApiPropertyOptional({ description: 'Language code (en, de, zh-CN); empty: any language' }) @IsOptional() @IsString() @MaxLength(16) language?: string;
 }
 class UpdateArticleDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) title?: string;
@@ -36,6 +37,7 @@ class UpdateArticleDto {
   @ApiPropertyOptional({ description: HELP_FIELDS.isPublic }) @IsOptional() @IsBoolean() isPublic?: boolean;
   @ApiPropertyOptional({ description: HELP_FIELDS.slug }) @IsOptional() @IsString() @MaxLength(120) slug?: string;
   @ApiPropertyOptional({ description: HELP_FIELDS.category }) @IsOptional() @IsString() @MaxLength(120) category?: string;
+  @ApiPropertyOptional({ description: 'Language code (en, de, zh-CN); empty: any language' }) @IsOptional() @IsString() @MaxLength(16) language?: string;
 }
 class SearchQuery {
   @ApiProperty() @IsString() storeId: string;

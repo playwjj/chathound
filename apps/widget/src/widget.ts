@@ -1,4 +1,4 @@
-import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig } from './api';
+import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig, type ContactField } from './api';
 import { h, icon, linkify, sanitizedFragment } from './dom';
 import { isZh, strings } from './i18n';
 import { css } from './styles';
@@ -70,6 +70,7 @@ export class Widget {
   private note!: HTMLElement;
   private nameIn!: HTMLInputElement;
   private emailIn!: HTMLInputElement;
+  private extraIn: Array<{ el: HTMLElement; read: () => string | number | boolean | undefined }> = [];
 
   constructor(
     private readonly cfg: WidgetConfig,
@@ -133,7 +134,8 @@ export class Widget {
     this.emailIn = h('input', { type: 'email', autocomplete: 'email', maxlength: '200', placeholder: t.email, 'aria-label': t.email, required: '' });
     this.nameIn.value = this.identity.name || '';
     this.emailIn.value = this.identity.email || '';
-    this.fields = h('form', { class: 'fs', id: 'ch-f', novalidate: '' }, this.note, this.nameIn, this.emailIn, h('button', { class: 'btn', type: 'submit' }, t.save));
+    this.extraIn = (cfg.contactFields ?? []).map((f) => this.fieldInput(f));
+    this.fields = h('form', { class: 'fs', id: 'ch-f', novalidate: '' }, this.note, this.nameIn, this.emailIn, ...this.extraIn.map((x) => x.el), h('button', { class: 'btn', type: 'submit' }, t.save));
     this.fields.onsubmit = (e) => {
       e.preventDefault();
       this.saveForm();
@@ -246,7 +248,8 @@ export class Widget {
     if (query === this.helpQ && this.helpEl.childElementCount) return;
     this.helpQ = query;
     try {
-      const r = await this.api.req<{ articles: HelpArticle[] }>('GET', '/articles' + (query ? `?q=${encodeURIComponent(query)}` : ''));
+      const params = new URLSearchParams({ ...(query && { q: query }), ...(navigator.language && { lang: navigator.language }) }).toString();
+      const r = await this.api.req<{ articles: HelpArticle[] }>('GET', '/articles' + (params ? `?${params}` : ''));
       if (this.helpQ !== query || !this.helpWanted()) return;
       this.renderHelp(r.articles || [], !!query);
     } catch {
@@ -288,7 +291,8 @@ export class Widget {
     const back = h('button', { class: 'lk', type: 'button' }, `← ${t.back}`);
     back.onclick = () => this.closeArticle();
     const body = h('div', { class: 'bd2' });
-    body.append(sanitizedFragment(a.html));
+    // Relative links in the article point into the help center (served by the same ChatHound).
+    body.append(sanitizedFragment(a.html, a.url ?? `${new URL(this.api.base).origin}/`));
     const ask = h('div', { class: 'ask' });
     const yes = h('button', { class: 'btn', type: 'button' }, t.solvedYes);
     const no = h('button', { class: 'btn sec', type: 'button' }, t.solvedNo);
@@ -492,6 +496,38 @@ export class Widget {
     this.toggle.textContent = e ? `${this.t.editEmail} ${e}` : this.t.leaveEmail;
   }
 
+  /** An input for a store-defined contact field (customer attribute marked visitor-editable). */
+  private fieldInput(f: ContactField): { el: HTMLElement; read: () => string | number | boolean | undefined } {
+    const current = this.identity.customAttributes?.[f.key];
+    const label = f.label.slice(0, 80);
+    if (f.type === 'checkbox') {
+      const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = current === true;
+      return { el: h('label', { class: 'cb' }, box, label), read: () => box.checked };
+    }
+    if (f.type === 'list') {
+      const sel = h('select', { 'aria-label': label }, h('option', { value: '' }, label), ...f.options.map((o) => h('option', { value: o }, o))) as HTMLSelectElement;
+      sel.value = typeof current === 'string' ? current : '';
+      return { el: sel, read: () => sel.value || undefined };
+    }
+    const input = h('input', {
+      type: f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'link' ? 'url' : 'text',
+      maxlength: '200',
+      placeholder: label,
+      'aria-label': label,
+      ...(f.description ? { title: f.description.slice(0, 200) } : {}),
+    }) as HTMLInputElement;
+    if (current !== undefined && current !== null) input.value = String(current);
+    return {
+      el: input,
+      read: () => {
+        const v = input.value.trim();
+        if (!v) return undefined;
+        return f.type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v;
+      },
+    };
+  }
+
   private showForm(show: boolean, note = '', isError = false): void {
     this.fields.hidden = !show;
     this.toggle.setAttribute('aria-expanded', String(show));
@@ -599,7 +635,12 @@ export class Widget {
       this.emailIn.focus();
       return;
     }
-    this.identify({ name: this.nameIn.value, email });
+    const extra: Record<string, string | number | boolean> = {};
+    (this.cfg.contactFields ?? []).forEach((f, i) => {
+      const v = this.extraIn[i]?.read();
+      if (v !== undefined) extra[f.key] = v;
+    });
+    this.identify({ name: this.nameIn.value, email, ...(Object.keys(extra).length && { customAttributes: extra }) });
     this.showForm(false);
     this.input.focus();
     if (this.blockedSend) {

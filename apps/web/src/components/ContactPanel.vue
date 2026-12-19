@@ -106,7 +106,17 @@ async function load() {
   note.value = customer.value.note ?? '';
   cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
   csat.value = await api.get(`/conversations/${props.conversation.id}/csat`).catch(() => []);
+  void loadShipments();
 }
+/** Live parcel status per tracking number (when a tracking service is set up). */
+const shipments = ref<Record<string, any>>({});
+async function loadShipments() {
+  shipments.value = {};
+  const hasTracking = (customer.value?.orders ?? []).some((o: any) => o.tracking?.some((t: any) => t.number));
+  if (!hasTracking) return;
+  shipments.value = await api.get(`/customers/${customer.value.id}/shipments`).catch(() => ({}));
+}
+const shipTag = (state: string) => (state === 'delivered' ? 'success' : state === 'exception' || state === 'failed_attempt' || state === 'expired' ? 'danger' : state === 'out_for_delivery' || state === 'available_for_pickup' ? 'warning' : 'info');
 onMounted(load);
 watch(() => props.conversation.id, load);
 
@@ -114,6 +124,7 @@ async function refreshOrders() {
   refreshing.value = true;
   try {
     customer.value.orders = await api.post(`/customers/${customer.value.id}/refresh-orders`);
+    void loadShipments();
   } catch (e) {
     ElMessage.error(errorText(e));
   } finally {
@@ -214,7 +225,15 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
             </ul>
             <div v-for="(tr, i) in o.tracking" :key="i" class="small">
               🚚 {{ tr.carrier }} <a v-if="tr.url" :href="tr.url" target="_blank" rel="noopener noreferrer">{{ tr.number }}</a><span v-else>{{ tr.number }}</span>
-              <span v-if="tr.status" class="muted"> · {{ tr.status }}</span>
+              <span v-if="tr.status && !shipments[tr.number]" class="muted"> · {{ tr.status }}</span>
+              <div v-if="shipments[tr.number]" class="ship">
+                <el-tag size="small" :type="shipTag(shipments[tr.number].state)">{{ t(`shipment.${shipments[tr.number].state}`) }}</el-tag>
+                <span v-if="shipments[tr.number].lastEvent" class="muted">
+                  {{ shipments[tr.number].lastEvent.description }}<template v-if="shipments[tr.number].lastEvent.location"> · {{ shipments[tr.number].lastEvent.location }}</template>
+                  <template v-if="shipments[tr.number].lastEvent.time"> · {{ dateTime(shipments[tr.number].lastEvent.time) }}</template>
+                </span>
+                <span v-if="shipments[tr.number].estimatedDelivery && shipments[tr.number].state !== 'delivered'" class="muted"> · {{ t('expected {date}', { date: shipments[tr.number].estimatedDelivery.slice(0, 10) }) }}</span>
+              </div>
             </div>
             <a v-if="o.adminUrl" :href="o.adminUrl" target="_blank" rel="noopener noreferrer" class="small"><el-icon><Link /></el-icon> {{ t('Open in store admin') }}</a>
           </div>
@@ -252,6 +271,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
 </template>
 
 <style scoped>
+.ship { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin: 2px 0 4px 20px; }
 .panel { width: 300px; border-left: 1px solid var(--ch-border); background: var(--ch-surface); overflow: auto; flex-shrink: 0; padding: 0 14px 20px; }
 .who { padding: 16px 0 10px; border-bottom: 1px solid var(--ch-border); }
 .name { font-weight: 600; font-size: 16px; }

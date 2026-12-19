@@ -207,12 +207,54 @@ async function claude(init: RequestInit, body: any): Promise<Response> {
   });
 }
 
+/** Fake 17TRACK (v2.2) and AfterShip (2024-07): numbers become known once registered/created. */
+export const fakeTracking = { requests: [] as Array<{ url: string; headers: Record<string, string>; body: any }>, registered: new Set<string>(), key: 'track-key-1' };
+
+function tracking(url: string, init: RequestInit, body: any) {
+  const headers = Object.fromEntries(Object.entries((init.headers ?? {}) as Record<string, string>).map(([k, v]) => [k.toLowerCase(), v]));
+  fakeTracking.requests.push({ url, headers, body });
+  if (url.startsWith('https://api.17track.net/')) {
+    if (headers['17token'] !== fakeTracking.key) return json({ code: -18010002, data: {} }, 401);
+    const number = body[0]?.number;
+    if (url.endsWith('/register')) {
+      fakeTracking.registered.add(number);
+      return json({ code: 0, data: { accepted: [{ number }], rejected: [] } });
+    }
+    if (!fakeTracking.registered.has(number)) return json({ code: 0, data: { accepted: [], rejected: [{ number, error: { code: -18019902, message: 'The tracking number is not registered.' } }] } });
+    return json({
+      code: 0,
+      data: {
+        accepted: [
+          {
+            number,
+            track_info: {
+              latest_status: { status: number.endsWith('D') ? 'Delivered' : 'InTransit' },
+              latest_event: { time_iso: '2026-12-18T09:30:00+01:00', description: 'Departed sort facility', location: 'Leipzig, DE' },
+              time_metrics: { estimated_delivery_date: { from: '2026-12-21T00:00:00Z', to: null } },
+            },
+          },
+        ],
+        rejected: [],
+      },
+    });
+  }
+  if (headers['as-api-key'] !== fakeTracking.key) return json({ meta: { code: 401 } }, 401);
+  const u = new URL(url);
+  if (init.method === 'GET') {
+    const n = u.searchParams.get('tracking_numbers') ?? '';
+    return json({ data: { trackings: fakeTracking.registered.has(n) ? [{ tracking_number: n, tag: 'OutForDelivery', checkpoints: [{ checkpoint_time: '2026-12-19T07:00:00Z', message: 'Out for delivery', city: 'Austin', state: 'TX' }], courier_estimated_delivery_date: { estimated_delivery_date: '2026-12-19' } }] : [] } });
+  }
+  fakeTracking.registered.add(body.tracking_number);
+  return json({ data: { tracking_number: body.tracking_number, slug: body.slug ?? null, tag: 'Pending', checkpoints: [] } });
+}
+
 export function installFakes() {
   return async (url: string, init: RequestInit): Promise<Response> => {
     const body = init.body ? JSON.parse(String(init.body)) : {};
     if (url.includes('.myshopify.com/admin/api/')) return shopify(body);
     if (url.startsWith('https://llm.test/')) return model(new URL(url).pathname, body);
     if (url.startsWith('https://claude.test/v1/messages')) return claude(init, body);
+    if (url.startsWith('https://api.17track.net/') || url.startsWith('https://api.aftership.com/')) return tracking(url, init, body);
     return new Response('not found', { status: 404 });
   };
 }

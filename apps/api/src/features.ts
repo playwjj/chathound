@@ -33,12 +33,15 @@ import { HelpCenterController } from './help/help.controller.js';
 import { HelpCenterService } from './help/help.service.js';
 import { AttributesController, AttributeValuesController } from './attributes/attributes.controller.js';
 import { AttributesService } from './attributes/attributes.service.js';
+import { ShipmentsController } from './commerce/shipments.controller.js';
+import { ShipmentService } from './commerce/shipments.js';
 
 export const FEATURE_MODULES: any[] = [];
-export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController, ImportsController, HealthController, MetricsController, WidgetHelpController, HelpCenterController, AttributesController, AttributeValuesController];
+export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController, ImportsController, HealthController, MetricsController, WidgetHelpController, HelpCenterController, AttributesController, AttributeValuesController, ShipmentsController];
 export const FEATURE_PROVIDERS: any[] = [
   EmailService,
   CommerceService,
+  ShipmentService,
   AiSettingsService,
   AiRunsService,
   AiService,

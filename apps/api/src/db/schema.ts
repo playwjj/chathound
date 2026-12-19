@@ -195,6 +195,7 @@ export interface StoresTable {
   ai_settings: string | null;
   help_slug: Generated<string | null>;
   help_center: Generated<string | null>;
+  shipment_tracking: Generated<string | null>;
   archived_at: Ts | null;
   created_at: Ts;
   updated_at: Ts;
@@ -409,6 +410,15 @@ export interface AttributeIndexTable {
   value_num: number | null;
 }
 
+export interface ShipmentStatusTable {
+  store_id: string;
+  tracking_number: string;
+  provider: string;
+  data: string | null;
+  error: string | null;
+  fetched_at: Ts;
+}
+
 export interface HelpSearchMissesTable {
   store_id: string;
   day: string;
@@ -554,6 +564,7 @@ export interface DB {
   kb_chunks: KbChunksTable;
   help_stats: HelpStatsTable;
   help_search_misses: HelpSearchMissesTable;
+  shipment_status: ShipmentStatusTable;
   attribute_definitions: AttributeDefinitionsTable;
   attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;

@@ -39,6 +39,8 @@ export class MaintenanceService {
     const challenges = n(await this.db.deleteFrom('login_challenges').where('expires_at', '<', now).executeTakeFirst());
     const counters = n(await this.db.deleteFrom('rate_counters').where('reset_at', '<', now).executeTakeFirst());
     const failures = n(await this.db.deleteFrom('login_failures').where('reset_at', '<', now).executeTakeFirst());
+    // Shipment status cache: answers are reused for an hour; a day-old row is only clutter.
+    await this.db.deleteFrom('shipment_status').where('fetched_at', '<', new Date(now.getTime() - 86400_000)).execute();
     const orphans = await this.db
       .selectFrom('attachments')
       .select(['id', 'file_key'])

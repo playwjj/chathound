@@ -11,6 +11,7 @@ import { AiSettingsService } from './ai-settings.service.js';
 import { AiService, REWRITE_STYLES, type RewriteStyle } from './ai.service.js';
 import { AiRunsService } from './runs.service.js';
 import { AccessService } from '../auth/access.service.js';
+import { ShipmentService } from '../commerce/shipments.js';
 import { INTENTS, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 
 class DraftArticleDto {
@@ -84,6 +85,7 @@ export class AiController {
     private readonly pipeline: PipelineService,
     private readonly conversations: ConversationsService,
     private readonly access: AccessService,
+    private readonly shipments: ShipmentService,
   ) {}
 
   @Get('stores/:id/ai-settings')
@@ -127,6 +129,8 @@ export class AiController {
         shareOrderData: s.shareOrderData,
         monthlyBudget: s.monthlyBudget,
         spentThisMonth: s.spentThisMonth,
+        /** Tracking numbers (and carrier codes) go to this service for live status; nothing else. */
+        shipmentProvider: await this.shipments.provider(id),
       },
       stats: await this.runs.trustStats(id),
     };

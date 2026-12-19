@@ -4,6 +4,7 @@ import { invalid } from '../common/errors.js';
 import { CommerceService } from '../commerce/commerce.service.js';
 import type { OrderView } from '../commerce/order-view.js';
 import { CustomersService } from '../customers/customers.service.js';
+import { ShipmentService } from '../commerce/shipments.js';
 import { KnowledgeService } from '../knowledge/knowledge.service.js';
 import { AiSettingsService, type AiConfig } from './ai-settings.service.js';
 import { INTENTS, INTENT_NAMES, isIntent, tierFor, type Tier } from './guardrails.js';
@@ -93,7 +94,25 @@ export class AiService {
     private readonly knowledge: KnowledgeService,
     private readonly commerce: CommerceService,
     private readonly customers: CustomersService,
+    private readonly shipments: ShipmentService,
   ) {}
+
+  /**
+   * Live shipment status for the model (tracking service, cached an hour),
+   * for at most three numbers per tool call. Lookups never fail the tool.
+   */
+  private async withShipments(storeId: string, orders: Array<ReturnType<typeof orderForModel>>) {
+    let budget = 3;
+    for (const o of orders) {
+      for (const t of o.tracking as Array<Record<string, unknown>>) {
+        if (!t.number || budget <= 0) continue;
+        budget--;
+        const s = await this.shipments.status(storeId, String(t.number), (t.carrier as string | null) ?? null).catch(() => null);
+        if (s) t.shipment = { state: s.state, lastScan: s.lastEvent, estimatedDelivery: s.estimatedDelivery, checkedAt: s.checkedAt, via: s.provider };
+      }
+    }
+    return orders;
+  }
 
   /** Minimal request to check base URL, key and model. Recorded as a test run. */
   async testEndpoint(storeId: string, which: 'main' | 'fast' | 'embedding') {
@@ -303,8 +322,9 @@ export class AiService {
       }
       case 'list_customer_orders': {
         const orders = await this.commerce.ordersForCustomer(ctx.customerId, 5);
+        const forModel = await this.withShipments(ctx.storeId, orders.map(orderForModel));
         return {
-          result: orders.length ? orders.map((o) => ({ source_id: `order:${o.number}`, ...orderForModel(o) })) : { found: false, note: 'No orders found for this customer.' },
+          result: orders.length ? forModel.map((o) => ({ source_id: `order:${o.number}`, ...o })) : { found: false, note: 'No orders found for this customer.' },
           sources: orders.map((o) => `order:${o.number}`),
         };
       }
@@ -312,7 +332,7 @@ export class AiService {
         const n = String(args?.order_number ?? '').slice(0, 32);
         const o = await this.commerce.orderForCustomer(ctx.customerId, n);
         return o
-          ? { result: { source_id: `order:${o.number}`, ...orderForModel(o) }, sources: [`order:${o.number}`] }
+          ? { result: { source_id: `order:${o.number}`, ...(await this.withShipments(ctx.storeId, [orderForModel(o)]))[0] }, sources: [`order:${o.number}`] }
           : { result: { found: false, note: `No order ${n} for this customer.` }, sources: [], error: 'not_found' };
       }
       default:

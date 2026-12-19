@@ -70,7 +70,7 @@ async function move(row: any, delta: number) {
       <h2 class="grow">{{ t('Custom attributes') }}</h2>
       <el-button type="primary" :icon="Plus" @click="edit()">{{ t('New attribute') }}</el-button>
     </div>
-    <p class="muted">{{ t('Extra fields agents fill in the conversation sidebar, such as a warranty number or a membership level. The API and webhooks carry them as customAttributes.') }}</p>
+    <p class="muted">{{ t('Extra fields agents fill in the conversation sidebar, such as a warranty number or a membership level. The API returns them as customAttributes.') }}</p>
     <el-radio-group v-model="target" style="margin-bottom: 12px">
       <el-radio-button value="conversation">{{ t('Conversation') }}</el-radio-button>
       <el-radio-button value="customer">{{ t('Customer') }}</el-radio-button>

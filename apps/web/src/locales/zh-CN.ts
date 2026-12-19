@@ -786,7 +786,7 @@ const zhCN: Record<string, string> = {
   "Attributes": "属性",
   "customer": "顾客",
   "conversation": "会话",
-  "Extra fields agents fill in the conversation sidebar, such as a warranty number or a membership level. The API and webhooks carry them as customAttributes.": "客服在会话侧栏填写的额外字段，如保修单号、会员等级。API 和 Webhook 中以 customAttributes 字段提供。",
+  "Extra fields agents fill in the conversation sidebar, such as a warranty number or a membership level. The API returns them as customAttributes.": "客服在会话侧栏填写的额外字段，如保修单号、会员等级。API 中以 customAttributes 字段返回。",
   "No attributes yet": "还没有属性",
   "Key": "键名",
   "Type": "类型",

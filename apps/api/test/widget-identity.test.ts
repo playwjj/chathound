@@ -117,6 +117,13 @@ describe('widget identity verification', () => {
     assert.equal((await conversationOf('dora@example.com')).length, 1, "Dora's chat stays with Dora");
     assert.equal((await conversationOf('eve@example.com')).length, 0);
     assert.equal((await d.v.req('GET', `/v1/widget/${widget.publicKey}/messages`, undefined, d.h)).body.messages.length, 0, 'Eve does not see it');
+    // Dora on her other device keeps her own identity and chat.
+    const other = await visitor();
+    await other.identify(signed('dora@example.com'));
+    const d2 = await visitor();
+    await d2.identify(signed('dora@example.com'));
+    await d2.identify(signed('frank@example.com'));
+    assert.equal((await other.v.req('GET', `/v1/widget/${widget.publicKey}/messages`, undefined, other.h)).body.messages.length, 1, "Dora's other device still shows her chat");
   });
 
   it('visitors may only set customer attributes marked visitor-editable', async () => {

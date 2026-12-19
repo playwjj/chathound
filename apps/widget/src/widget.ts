@@ -625,7 +625,13 @@ export class Widget {
     const { name, email, identifierHash, expires, customAttributes } = this.identity;
     if (!name && !email && !customAttributes) return;
     const signed = identifierHash && expires && expires * 1000 > Date.now() ? { identifierHash, expires } : {};
-    this.authed(() => this.api.req('POST', '/identify', { name, email, ...signed, ...(customAttributes && { customAttributes }) }, true)).catch(() => {});
+    const body = { name, email, ...signed, ...(customAttributes && { customAttributes }) };
+    // The store page sets the same identity on every page view: send it once per session.
+    const key = JSON.stringify([this.api.token, body]);
+    if (storage.get(this.k('pushed')) === key) return;
+    this.authed(() => this.api.req('POST', '/identify', body, true))
+      .then(() => storage.set(this.k('pushed'), JSON.stringify([this.api.token, body])))
+      .catch(() => {});
   }
 
   private saveForm(): void {

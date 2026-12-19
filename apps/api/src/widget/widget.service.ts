@@ -45,6 +45,8 @@ export interface Visitor {
   channel: ChannelRow;
   settings: WidgetChannelSettings;
   customerId: string;
+  /** The customer_identities row of this visitor token (this browser only). */
+  identityId?: string;
 }
 
 /**
@@ -118,7 +120,7 @@ export class WidgetService {
     if (!token?.startsWith('wv_')) return null;
     return this.db
       .selectFrom('customer_identities')
-      .select('customer_id')
+      .select(['id', 'customer_id'])
       .where('store_id', '=', channel.store_id)
       .where('kind', '=', 'widget')
       .where('value', '=', sha256(token))
@@ -129,7 +131,7 @@ export class WidgetService {
     const { channel, settings } = await this.channel(publicKey, origin);
     const ident = token ? await this.visitorByToken(channel, token) : null;
     if (!ident) throw new ApiError(HttpStatus.UNAUTHORIZED, 'unauthorized', 'Unknown visitor; start a new session');
-    return { channel, settings, customerId: ident.customer_id };
+    return { channel, settings, customerId: ident.customer_id, identityId: ident.id };
   }
 
   /** The visitor's current conversation on this channel (latest that is not resolved). */
@@ -289,9 +291,9 @@ export class WidgetService {
       if (!dto.email || dto.expires === undefined) throw invalid('A signed identity needs email, expires and identifierHash');
       const secret = this.stores.identitySecret(v.channel);
       if (!secret) throw invalid('Identity verification is not set up for this widget');
-      // Bounded failures per address: signatures cannot be brute-forced.
-      await this.limiter.enforce(`widget-identity:${ip}`, 30, 3600_000, 'identity checks');
       const result = checkIdentity(secret, dto.email, dto.expires, dto.identifierHash);
+      // Bounded failures per address (successes are not limited): signatures cannot be brute-forced.
+      if (result !== 'ok') await this.limiter.enforce(`widget-identity-fail:${ip}`, 30, 3600_000, 'identity checks');
       if (result === 'ok') {
         customerId = await this.adoptVerified(v, dto.email, dto.name);
         verified = true;
@@ -319,7 +321,9 @@ export class WidgetService {
     const current = await this.db.selectFrom('customers').select(['id', 'email']).where('id', '=', v.customerId).executeTakeFirstOrThrow();
     const anonymous = !current.email;
     await this.db.transaction().execute(async (trx) => {
-      await trx.updateTable('customer_identities').set({ customer_id: target.id }).where('customer_id', '=', v.customerId).where('kind', '=', 'widget').execute();
+      // Only this browser's token moves: the previous customer's other devices stay theirs.
+      if (!v.identityId) throw invalid('Unknown visitor; start a new session');
+      await trx.updateTable('customer_identities').set({ customer_id: target.id }).where('id', '=', v.identityId).where('kind', '=', 'widget').execute();
       if (anonymous) {
         await trx.updateTable('conversations').set({ customer_id: target.id }).where('customer_id', '=', v.customerId).where('channel_id', '=', v.channel.id).execute();
         await trx.deleteFrom('customer_identities').where('customer_id', '=', v.customerId).where('kind', '=', 'email_claim').execute();

@@ -38,7 +38,8 @@ export class InboxNotificationsService implements OnModuleInit {
       await this.add(d.assigneeId, 'assign', e, d.by ?? '');
     } else if (e.type === 'message.created' && d.direction === 'in' && d.kind === 'message') {
       const conv = await this.db.selectFrom('conversations').select(['assignee_id']).where('id', '=', e.conversationId).executeTakeFirst();
-      if (conv?.assignee_id) await this.add(conv.assignee_id, 'reply', e, '');
+      const followers = (await this.db.selectFrom('conversation_participants').select('user_id').where('conversation_id', '=', e.conversationId).execute()).map((p) => p.user_id);
+      for (const u of new Set([...(conv?.assignee_id ? [conv.assignee_id] : []), ...followers])) await this.add(u, 'reply', e, '');
     } else if (e.type === 'conversation.sla_breached') {
       const conv = await this.db.selectFrom('conversations').select(['assignee_id', 'team_id']).where('id', '=', e.conversationId).executeTakeFirst();
       if (conv?.assignee_id) await this.add(conv.assignee_id, 'sla', e, '');

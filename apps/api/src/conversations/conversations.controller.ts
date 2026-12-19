@@ -12,6 +12,7 @@ import { parseConditionParam } from '../attributes/conditions.js';
 import { AttachmentsService } from './attachments.service.js';
 import { ConversationsService, PRIORITIES, STATUSES, type ConversationStatus } from './conversations.service.js';
 import { MacrosService } from './macros.service.js';
+import { ParticipantsService } from './participants.service.js';
 import { AccessService } from '../auth/access.service.js';
 
 class ListConversationsQuery extends PageQuery {
@@ -28,6 +29,7 @@ class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() tag?: string;
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() needsHuman?: boolean;
   @ApiPropertyOptional({ description: "'me' or a user id: conversations with a note mentioning them" }) @IsOptional() @IsString() mentioned?: string;
+  @ApiPropertyOptional({ description: "'me' or a user id: conversations they follow" }) @IsOptional() @IsString() participant?: string;
   @ApiPropertyOptional({ description: 'Search text, customer email, or #number' }) @IsOptional() @IsString() @MaxLength(200) q?: string;
   @ApiPropertyOptional({
     type: [String],
@@ -54,6 +56,10 @@ class UpdateConversationDto {
   @ApiPropertyOptional() @IsOptional() @Type(() => Date) @IsDate() snoozedUntil?: Date;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(30) @IsString({ each: true }) tags?: string[];
   @ApiPropertyOptional() @IsOptional() @IsBoolean() needsHuman?: boolean;
+}
+
+class ParticipantDto {
+  @ApiProperty({ description: "A user id, or 'me'" }) @IsString() @MaxLength(26) userId!: string;
 }
 
 class ReplyDto {
@@ -92,7 +98,38 @@ export class ConversationsController {
     private readonly conversations: ConversationsService,
     private readonly macros: MacrosService,
     private readonly access: AccessService,
+    private readonly participants: ParticipantsService,
   ) {}
+
+  /** Agents following this conversation (they get its new-message notifications). */
+  @Get(':id/participants')
+  @RequirePermissions('inbox.read')
+  async listParticipants(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.conversation(actor, id);
+    return this.participants.list(id);
+  }
+
+  /** Follow ('me') or add a colleague. */
+  @Post(':id/participants')
+  @RequirePermissions('inbox.read')
+  async addParticipant(@CurrentActor() actor: Actor, @Param('id') id: string, @Body() dto: ParticipantDto) {
+    await this.access.conversation(actor, id);
+    const userId = dto.userId === 'me' ? actor.userId : dto.userId;
+    if (!userId) throw invalid('Only signed-in agents can follow conversations');
+    if (userId !== actor.userId && !can(actor, 'inbox.reply')) throw new ApiError(403, 'forbidden', 'Adding colleagues needs the reply permission');
+    return this.participants.add(actor, id, userId);
+  }
+
+  /** Unfollow ('me'); removing someone else needs inbox.manage. */
+  @Delete(':id/participants/:userId')
+  @RequirePermissions('inbox.read')
+  async removeParticipant(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('userId') userId: string) {
+    await this.access.conversation(actor, id);
+    const uid = userId === 'me' ? actor.userId : userId;
+    if (!uid) throw invalid('Only signed-in agents can follow conversations');
+    if (uid !== actor.userId && !can(actor, 'inbox.manage')) throw new ApiError(403, 'forbidden', 'Removing colleagues needs the inbox manage permission');
+    return this.participants.remove(id, uid);
+  }
 
   @Get()
   @RequirePermissions('inbox.read')

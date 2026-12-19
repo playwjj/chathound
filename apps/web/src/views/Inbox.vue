@@ -36,7 +36,7 @@ const router = useRouter();
 const selectedId = computed(() => (route.params.id as string) || '');
 
 /** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
-const filter = reactive({ assignee: 'all' as string, status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', priority: '', intent: '', aiTier: '', slaOverdue: false, q: '', attrs: [] as AttrCondition[] });
+const filter = reactive({ assignee: 'all' as string, status: 'open', needsHuman: false, mentioned: false, watching: false, tag: '', team: '', priority: '', intent: '', aiTier: '', slaOverdue: false, q: '', attrs: [] as AttrCondition[] });
 const INTENTS = Object.keys(en).filter((k) => k.startsWith('intent.')).map((k) => k.slice(7));
 /** Extra filters set in the Filter popover (not folders). */
 const extraFilters = computed(() => [filter.priority, filter.intent, filter.aiTier, filter.slaOverdue].filter(Boolean).length + completeAttrs().length);
@@ -57,6 +57,7 @@ function applyView(v: SavedView) {
     status: f.status ?? 'all',
     needsHuman: !!f.needsHuman,
     mentioned: false,
+    watching: false,
     tag: f.tag ?? '',
     team: f.teamId ?? '',
     priority: f.priority ?? '',
@@ -111,7 +112,7 @@ const total = ref(0);
 const page = ref(1);
 const loading = ref(false);
 const topTags = ref<Array<{ tag: string; count: number }>>([]);
-const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number; mentions: number } | null>(null);
+const counts = ref<{ byStatus: Record<string, number>; mine: number; unassigned: number; needsHuman: number; mentions: number; watching?: number } | null>(null);
 
 async function load(reset = true) {
   if (reset) page.value = 1;
@@ -124,6 +125,7 @@ async function load(reset = true) {
       needsHuman: filter.needsHuman || undefined,
       mentioned: filter.mentioned ? 'me' : undefined,
       ...(filter.mentioned && { status: undefined }),
+      participant: filter.watching ? 'me' : undefined,
       tag: filter.tag || undefined,
       teamId: filter.team || undefined,
       priority: filter.priority || undefined,
@@ -246,11 +248,12 @@ watch(() => filter.q, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => load(), 300);
 });
-watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team, filter.priority, filter.intent, filter.aiTier, filter.slaOverdue, JSON.stringify(completeAttrs())], () => load());
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.watching, filter.tag, filter.team, filter.priority, filter.intent, filter.aiTier, filter.slaOverdue, JSON.stringify(completeAttrs())], () => load());
 
-function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
+function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions' | 'watching') {
   filter.needsHuman = kind === 'human';
   filter.mentioned = kind === 'mentions';
+  filter.watching = kind === 'watching';
   filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
   filter.status = 'open';
   filter.team = '';
@@ -262,7 +265,7 @@ function teamFolder(id: string) {
   folder('all');
   filter.team = id;
 }
-const activeFolder = computed(() => (activeView.value ? `view:${activeView.value}` : filter.team ? `team:${filter.team}` : filter.mentioned ? 'mentions' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
+const activeFolder = computed(() => (activeView.value ? `view:${activeView.value}` : filter.team ? `team:${filter.team}` : filter.mentioned ? 'mentions' : filter.watching ? 'watching' : filter.needsHuman ? 'human' : filter.assignee === 'me' ? 'mine' : filter.assignee === 'unassigned' ? 'unassigned' : 'all'));
 
 // Live updates (SSE). Events are hints: refetch the list, the open conversation listens too.
 const paneKey = ref(0);
@@ -353,6 +356,9 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       </button>
       <button :class="{ on: activeFolder === 'mentions' }" @click="folder('mentions')">
         {{ t('Mentions') }} <span class="count warn">{{ counts?.mentions || '' }}</span>
+      </button>
+      <button :class="{ on: activeFolder === 'watching' }" @click="folder('watching')">
+        {{ t('Watching') }} <span class="count">{{ counts?.watching || '' }}</span>
       </button>
       <template v-if="views.length">
         <div class="folders-title" style="margin-top: 16px">{{ t('Views') }}</div>

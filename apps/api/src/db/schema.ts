@@ -411,6 +411,13 @@ export interface AttributeIndexTable {
   value_num: number | null;
 }
 
+export interface ConversationParticipantsTable {
+  conversation_id: string;
+  user_id: string;
+  added_by: string | null;
+  created_at: Ts;
+}
+
 export interface ShipmentStatusTable {
   store_id: string;
   tracking_number: string;
@@ -566,6 +573,7 @@ export interface DB {
   help_stats: HelpStatsTable;
   help_search_misses: HelpSearchMissesTable;
   shipment_status: ShipmentStatusTable;
+  conversation_participants: ConversationParticipantsTable;
   attribute_definitions: AttributeDefinitionsTable;
   attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;

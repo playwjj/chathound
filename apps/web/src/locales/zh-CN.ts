@@ -868,5 +868,10 @@ const zhCN: Record<string, string> = {
   "Replies today": "今日回复",
   "Could not load the live numbers.": "无法加载实时数据。",
   "{h} h {m} min": "{h} 小时 {m} 分钟",
+  "Watching": "关注中",
+  "Participants": "参与者",
+  "Follow": "关注",
+  "Unfollow": "取消关注",
+  "Add": "添加",
 };
 export default zhCN;

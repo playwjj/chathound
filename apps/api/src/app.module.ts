@@ -21,6 +21,7 @@ import { TeamsController } from './teams/teams.controller.js';
 import { ViewsService } from './conversations/views.service.js';
 import { ViewsController } from './conversations/views.controller.js';
 import { InboxNotificationsService } from './notifications/inbox-notifications.service.js';
+import { ParticipantsService } from './conversations/participants.service.js';
 import { NotificationsController } from './notifications/notifications.controller.js';
 import { SearchController } from './search/search.controller.js';
 import { OnboardingController } from './onboarding/onboarding.controller.js';
@@ -252,6 +253,7 @@ export class SystemController {
     TeamsService,
     ViewsService,
     InboxNotificationsService,
+    ParticipantsService,
     TwoFactorService,
     SettingsService,
     RetentionService,

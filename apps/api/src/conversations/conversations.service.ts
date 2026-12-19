@@ -8,6 +8,7 @@ import type { Actor } from '../auth/actor.js';
 import { conflict, invalid, notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
+import { indexNumber, isDateValue, type AttrCondition } from '../attributes/conditions.js';
 import type { Page } from '../common/pagination.js';
 import { EventBus } from '../events/event-bus.js';
 import { JobsService } from '../jobs/jobs.js';
@@ -103,6 +104,8 @@ export interface ListQuery {
   /** Conversations with a note mentioning this user ('me' or a user id). */
   mentioned?: string;
   q?: string;
+  /** Custom attribute conditions, all must match. */
+  attributes?: AttrCondition[];
 }
 
 @Injectable()
@@ -190,6 +193,11 @@ export class ConversationsService {
     }
     if (q.tag) {
       query = query.where('conversations.id', 'in', this.db.selectFrom('conversation_tags').select('conversation_id').where('tag', '=', q.tag));
+    }
+    for (const c of q.attributes ?? []) {
+      const column = c.target === 'conversation' ? 'conversations.id' : 'conversations.customer_id';
+      const negative = c.op === 'ne' || c.op === 'unset';
+      query = query.where(column, negative ? 'not in' : 'in', this.attributeMatches(c));
     }
     if (q.q) {
       const term = q.q.trim();
@@ -324,6 +332,20 @@ export class ConversationsService {
       unassigned: Number(unassigned.n),
       needsHuman: Number(needsHuman.n),
     };
+  }
+
+  /** Record ids whose attribute satisfies the condition (ne/unset: the ids to exclude), from the indexed copy. */
+  private attributeMatches(c: AttrCondition) {
+    let q = this.db.selectFrom('attribute_index').select('attribute_index.record_id').where('attribute_index.target', '=', c.target).where('attribute_index.key', '=', c.key);
+    if (c.op === 'eq' || c.op === 'ne') {
+      const num = typeof c.value === 'boolean' ? null : indexNumber(c.value);
+      const text = String(c.value).toLowerCase();
+      q = q.where((eb) => (num !== null ? eb.or([eb('attribute_index.value_text', '=', text), eb('attribute_index.value_num', '=', num)]) : eb('attribute_index.value_text', '=', text)));
+    } else if (c.op === 'gt' || c.op === 'lt') {
+      const op = c.op === 'gt' ? '>' : '<';
+      q = isDateValue(c.value) ? q.where('attribute_index.value_text', op, c.value) : q.where('attribute_index.value_num', op, Number(c.value));
+    }
+    return q;
   }
 
   async get(id: string) {

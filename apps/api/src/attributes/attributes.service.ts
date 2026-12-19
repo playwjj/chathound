@@ -8,6 +8,7 @@ import { parseJson } from '../common/json.js';
 import { DATABASE, type Database } from '../db/database.js';
 import type { AttributeDefinitionsTable } from '../db/schema.js';
 import { EventBus } from '../events/event-bus.js';
+import { indexRows } from '../attributes/conditions.js';
 
 export const ATTRIBUTE_TARGETS = ['customer', 'conversation'] as const;
 export type AttributeTarget = (typeof ATTRIBUTE_TARGETS)[number];
@@ -27,6 +28,8 @@ export function attributeView(d: Selectable<AttributeDefinitionsTable>) {
     options: parseJson<string[]>(d.options, []),
     description: d.description,
     position: d.position,
+    /** Customer attributes visitors may fill in (pre-chat form, the store page's identify call). */
+    visitorEditable: d.visitor_editable === 1,
     createdAt: d.created_at,
     updatedAt: d.updated_at,
   };
@@ -103,7 +106,8 @@ export class AttributesService {
     return clean;
   }
 
-  async create(actor: Actor, dto: { appliesTo: AttributeTarget; key: string; label: string; type: AttributeType; options?: string[]; description?: string }) {
+  async create(actor: Actor, dto: { appliesTo: AttributeTarget; key: string; label: string; type: AttributeType; options?: string[]; description?: string; visitorEditable?: boolean }) {
+    if (dto.visitorEditable && dto.appliesTo !== 'customer') throw invalid('Only customer attributes can be filled in by visitors');
     if (!KEY_RE.test(dto.key)) throw invalid('Key: lowercase letters, digits and underscores, starting with a letter');
     const options = this.checkOptions(dto.type, dto.options);
     const taken = await this.db.selectFrom('attribute_definitions').select('id').where('applies_to', '=', dto.appliesTo).where('key', '=', dto.key).executeTakeFirst();
@@ -122,6 +126,7 @@ export class AttributesService {
         options: options ? JSON.stringify(options) : null,
         description: dto.description?.trim() || null,
         position: Number(last?.p ?? -1) + 1,
+        visitor_editable: dto.visitorEditable ? 1 : 0,
         created_at: now,
         updated_at: now,
       })
@@ -131,8 +136,9 @@ export class AttributesService {
   }
 
   /** Key and type are fixed once created (stored values depend on them); label, options, description and order can change. */
-  async update(actor: Actor, id: string, dto: { label?: string; options?: string[]; description?: string | null; position?: number }) {
+  async update(actor: Actor, id: string, dto: { label?: string; options?: string[]; description?: string | null; position?: number; visitorEditable?: boolean }) {
     const d = await this.row(id);
+    if (dto.visitorEditable && d.applies_to !== 'customer') throw invalid('Only customer attributes can be filled in by visitors');
     const options = dto.options !== undefined ? this.checkOptions(d.type as AttributeType, dto.options) : undefined;
     await this.db
       .updateTable('attribute_definitions')
@@ -141,6 +147,7 @@ export class AttributesService {
         ...(options !== undefined && { options: options ? JSON.stringify(options) : null }),
         ...(dto.description !== undefined && { description: dto.description?.trim() || null }),
         ...(dto.position !== undefined && { position: dto.position }),
+        ...(dto.visitorEditable !== undefined && { visitor_editable: dto.visitorEditable ? 1 : 0 }),
         updated_at: new Date(),
       })
       .where('id', '=', id)
@@ -156,6 +163,7 @@ export class AttributesService {
     const path = `$.${d.key}`;
     await this.db.transaction().execute(async (trx) => {
       await sql`UPDATE ${sql.table(table)} SET custom_attributes = JSON_REMOVE(custom_attributes, ${path}) WHERE JSON_CONTAINS_PATH(custom_attributes, 'one', ${path})`.execute(trx);
+      await trx.deleteFrom('attribute_index').where('target', '=', d.applies_to).where('key', '=', d.key).execute();
       await trx.deleteFrom('attribute_definitions').where('id', '=', id).execute();
     });
     await this.audit.record(actor, { action: 'attribute.deleted', entityType: 'attribute', entityId: id, changes: { key: d.key, appliesTo: d.applies_to } });
@@ -177,20 +185,43 @@ export class AttributesService {
     return next;
   }
 
+  /** Values a visitor sent: only attributes marked visitor-editable; anything else is refused. */
+  async setFromVisitor(customerId: string, patch: Record<string, unknown>) {
+    const allowed = new Set((await this.list('customer')).filter((d) => d.visitorEditable).map((d) => d.key));
+    const refused = Object.keys(patch).filter((k) => !allowed.has(k));
+    if (refused.length) throw invalid(`Visitors cannot set: ${refused.join(', ')}`, { keys: refused });
+    if (!Object.keys(patch).length) return null;
+    return this.setCustomer({ kind: 'system', id: 'widget', name: 'widget visitor', userId: null, permissions: [], ip: null }, customerId, patch);
+  }
+
   async setCustomer(actor: Actor, id: string, patch: Record<string, unknown>) {
     const c = await this.db.selectFrom('customers').select(['id', 'custom_attributes']).where('id', '=', id).executeTakeFirst();
     if (!c) throw notFound('Customer');
     const next = await this.normalise('customer', parseJson(c.custom_attributes, {}), patch);
-    await this.db.updateTable('customers').set({ custom_attributes: Object.keys(next).length ? JSON.stringify(next) : null, updated_at: new Date() }).where('id', '=', id).execute();
+    await this.write('customer', id, next);
     await this.audit.record(actor, { action: 'customer.attributes_updated', entityType: 'customer', entityId: id, changes: patch });
     return next;
+  }
+
+  /** Values and their index row set, in one transaction. */
+  private async write(target: AttributeTarget, id: string, next: Record<string, unknown>) {
+    await this.db.transaction().execute(async (trx) => {
+      await trx
+        .updateTable(target === 'customer' ? 'customers' : 'conversations')
+        .set({ custom_attributes: Object.keys(next).length ? JSON.stringify(next) : null, updated_at: new Date() })
+        .where('id', '=', id)
+        .execute();
+      await trx.deleteFrom('attribute_index').where('target', '=', target).where('record_id', '=', id).execute();
+      const rows = indexRows(target, id, next);
+      if (rows.length) await trx.insertInto('attribute_index').values(rows).execute();
+    });
   }
 
   async setConversation(actor: Actor, id: string, patch: Record<string, unknown>) {
     const c = await this.db.selectFrom('conversations').select(['id', 'store_id', 'custom_attributes']).where('id', '=', id).executeTakeFirst();
     if (!c) throw notFound('Conversation');
     const next = await this.normalise('conversation', parseJson(c.custom_attributes, {}), patch);
-    await this.db.updateTable('conversations').set({ custom_attributes: Object.keys(next).length ? JSON.stringify(next) : null, updated_at: new Date() }).where('id', '=', id).execute();
+    await this.write('conversation', id, next);
     await this.audit.record(actor, { action: 'conversation.attributes_updated', entityType: 'conversation', entityId: id, changes: patch });
     this.bus.emit({ type: 'conversation.updated', storeId: c.store_id, conversationId: id });
     return next;

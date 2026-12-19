@@ -12,9 +12,18 @@ function macroView(m: MacrosTable) {
   return { id: m.id, storeId: m.store_id, name: m.name, body: m.body, tags: parseJson<string[]>(m.tags, []), createdAt: m.created_at, updatedAt: m.updated_at };
 }
 
-/** Variables available in macros: {{customer.name}}, {{customer.first_name}}, {{order.number}}, {{order.tracking_url}}, {{agent.name}}, {{store.name}}. */
+/**
+ * Variables available in macros: {{customer.name}}, {{customer.first_name}}, {{order.number}}, {{order.tracking_url}},
+ * {{agent.name}}, {{store.name}}, and custom attributes as {{conversation.attr.<key>}} / {{customer.attr.<key>}}.
+ */
 export function renderTemplate(body: string, vars: Record<string, string | null | undefined>): string {
-  return body.replace(/\{\{\s*([a-z_.]+)\s*\}\}/g, (_, key: string) => vars[key] ?? '');
+  return body.replace(/\{\{\s*([a-z0-9_.]+)\s*\}\}/g, (_, key: string) => vars[key] ?? '');
+}
+
+/** Custom attribute values as template variables: prefix.attr.<key>. */
+export function attributeVars(prefix: 'conversation' | 'customer', raw: unknown): Record<string, string> {
+  const values = parseJson<Record<string, unknown>>(raw as string | null, {});
+  return Object.fromEntries(Object.entries(values).map(([k, v]) => [`${prefix}.attr.${k}`, typeof v === 'boolean' ? (v ? 'yes' : 'no') : String(v ?? '')]));
 }
 
 @Injectable()
@@ -72,7 +81,7 @@ export class MacrosService {
       .selectFrom('conversations')
       .innerJoin('customers', 'customers.id', 'conversations.customer_id')
       .innerJoin('stores', 'stores.id', 'conversations.store_id')
-      .select(['conversations.customer_id', 'customers.name', 'customers.email', 'stores.name as store_name'])
+      .select(['conversations.customer_id', 'conversations.custom_attributes as conv_attrs', 'customers.custom_attributes as customer_attrs', 'customers.name', 'customers.email', 'stores.name as store_name'])
       .where('conversations.id', '=', conversationId)
       .executeTakeFirst();
     if (!conv) throw notFound('Conversation');
@@ -94,6 +103,8 @@ export class MacrosService {
       'order.tracking_url': o?.tracking[0]?.url ?? '',
       'agent.name': actor.name,
       'store.name': conv.store_name,
+      ...attributeVars('conversation', conv.conv_attrs),
+      ...attributeVars('customer', conv.customer_attrs),
     };
     return { text: renderTemplate(macro.body, vars), tags: parseJson<string[]>(macro.tags, []) };
   }

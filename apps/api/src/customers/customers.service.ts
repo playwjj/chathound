@@ -7,6 +7,7 @@ import type { Actor } from '../auth/actor.js';
 import { invalid, notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
+import { indexRows } from '../attributes/conditions.js';
 import type { Page } from '../common/pagination.js';
 import { orderView } from '../commerce/order-view.js';
 
@@ -222,7 +223,10 @@ export class CustomersService {
       await trx.deleteFrom('customer_identities').where('customer_id', '=', sourceId).execute();
       const tags = [...new Set([...parseJson<string[]>(target.tags, []), ...parseJson<string[]>(source.tags, [])])];
       const sourceEmail = source.email;
+      // Custom attributes: the target's values win, the source fills the gaps.
+      const mergedAttributes = { ...parseJson<Record<string, unknown>>(source.custom_attributes, {}), ...parseJson<Record<string, unknown>>(target.custom_attributes, {}) };
       await trx.deleteFrom('customers').where('id', '=', sourceId).execute();
+      await trx.deleteFrom('attribute_index').where('target', '=', 'customer').where('record_id', 'in', [sourceId, targetId]).execute();
       await trx
         .updateTable('customers')
         .set({
@@ -231,12 +235,13 @@ export class CustomersService {
           phone: target.phone ?? source.phone,
           tags: JSON.stringify(tags),
           note: [target.note, source.note].filter(Boolean).join('\n\n') || null,
-          // Custom attributes: the target's values win, the source fills the gaps.
-          custom_attributes: target.custom_attributes || source.custom_attributes ? JSON.stringify({ ...parseJson(source.custom_attributes, {}), ...parseJson(target.custom_attributes, {}) }) : null,
+          custom_attributes: Object.keys(mergedAttributes).length ? JSON.stringify(mergedAttributes) : null,
           updated_at: new Date(),
         })
         .where('id', '=', targetId)
         .execute();
+      const rows = indexRows('customer', targetId, mergedAttributes);
+      if (rows.length) await trx.insertInto('attribute_index').values(rows).execute();
       await this.audit.record(actor, { action: 'customer.merged', entityType: 'customer', entityId: targetId, changes: { mergedFrom: sourceId } }, trx);
     });
     return this.detail(targetId);

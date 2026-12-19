@@ -396,8 +396,17 @@ export interface AttributeDefinitionsTable {
   options: string | null;
   description: string | null;
   position: Generated<number>;
+  visitor_editable: Generated<number>;
   created_at: Ts;
   updated_at: Ts;
+}
+
+export interface AttributeIndexTable {
+  target: string;
+  record_id: string;
+  key: string;
+  value_text: string | null;
+  value_num: number | null;
 }
 
 export interface HelpStatsTable {
@@ -538,6 +547,7 @@ export interface DB {
   kb_chunks: KbChunksTable;
   help_stats: HelpStatsTable;
   attribute_definitions: AttributeDefinitionsTable;
+  attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;

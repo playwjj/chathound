@@ -1,7 +1,7 @@
 import { metrics } from '../common/metrics.js';
 import { Body, Controller, Get, Headers, HttpCode, Param, Post, Query, Req, Res, UploadedFile, UseInterceptors } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsEmail, IsIn, IsInt, IsObject, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { invalid } from '../common/errors.js';
 import type { Request, Response } from 'express';
@@ -23,6 +23,9 @@ class SendDto {
 class IdentifyDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) name?: string;
   @ApiPropertyOptional() @IsOptional() @IsEmail() email?: string;
+  @ApiPropertyOptional({ description: 'HMAC-SHA256 (hex) of "<lowercased email>:<expires>" with the channel identity secret' }) @IsOptional() @IsString() @MaxLength(128) identifierHash?: string;
+  @ApiPropertyOptional({ description: 'Unix time (seconds) the signature expires; at most 31 days ahead' }) @IsOptional() @IsInt() expires?: number;
+  @ApiPropertyOptional({ description: 'Customer attributes marked visitor-editable' }) @IsOptional() @IsObject() customAttributes?: Record<string, unknown>;
 }
 class ReturnRequestDto {
   @ApiProperty({ example: '#1001' }) @IsString() @MaxLength(64) orderNumber: string;
@@ -129,8 +132,8 @@ export class WidgetController {
 
   @Post('identify')
   @HttpCode(200)
-  async identify(@Param('key') key: string, @Body() dto: IdentifyDto, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
-    return this.widget.identify(await this.widget.visitor(key, origin, token), dto);
+  async identify(@Param('key') key: string, @Body() dto: IdentifyDto, @Req() req: Request, @Headers('x-visitor-token') token?: string, @Headers('origin') origin?: string) {
+    return this.widget.identify(await this.widget.visitor(key, origin, token), clientIp(req), dto);
   }
 
   /** SSE: new customer-visible messages in the visitor's conversations. EventSource cannot send headers, so the token is a query parameter. */

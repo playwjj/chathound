@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import AttributeConditions, { type AttrCondition } from '../components/AttributeConditions.vue';
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { Search } from '@element-plus/icons-vue';
@@ -35,10 +36,15 @@ const router = useRouter();
 const selectedId = computed(() => (route.params.id as string) || '');
 
 /** Folders (left) and tabs (list header), like Chatwoot: Mine / Unassigned / All. */
-const filter = reactive({ assignee: 'all' as string, status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', priority: '', intent: '', aiTier: '', slaOverdue: false, q: '' });
+const filter = reactive({ assignee: 'all' as string, status: 'open', needsHuman: false, mentioned: false, tag: '', team: '', priority: '', intent: '', aiTier: '', slaOverdue: false, q: '', attrs: [] as AttrCondition[] });
 const INTENTS = Object.keys(en).filter((k) => k.startsWith('intent.')).map((k) => k.slice(7));
 /** Extra filters set in the Filter popover (not folders). */
-const extraFilters = computed(() => [filter.priority, filter.intent, filter.aiTier, filter.slaOverdue].filter(Boolean).length);
+const extraFilters = computed(() => [filter.priority, filter.intent, filter.aiTier, filter.slaOverdue].filter(Boolean).length + completeAttrs().length);
+/** Conditions ready to send (a value where one is needed). */
+function completeAttrs() {
+  return filter.attrs.filter((c) => c.op === 'set' || c.op === 'unset' || (c.value !== undefined && c.value !== ''));
+}
+const attrParam = (c: AttrCondition) => `${c.target}.${c.key}:${c.op}${c.value !== undefined ? `:${c.value}` : ''}`;
 
 // ---- saved views (Chatwoot custom views)
 type SavedView = { id: string; name: string; shared: boolean; mine: boolean; count: number | null; filters: Record<string, any> };
@@ -58,6 +64,7 @@ function applyView(v: SavedView) {
     aiTier: f.aiTier ?? '',
     slaOverdue: !!f.slaOverdue,
     q: f.q ?? '',
+    attrs: Array.isArray(f.attributes) ? f.attributes : [],
   });
   activeView.value = v.id;
 }
@@ -73,6 +80,7 @@ function currentFilters() {
     ...(filter.aiTier && { aiTier: filter.aiTier }),
     ...(filter.slaOverdue && { slaOverdue: true }),
     ...(filter.q && { q: filter.q }),
+    ...(completeAttrs().length && { attributes: completeAttrs() }),
   };
 }
 const shareView = ref(false);
@@ -123,6 +131,7 @@ async function load(reset = true) {
       aiTier: filter.aiTier || undefined,
       slaOverdue: filter.slaOverdue || undefined,
       q: filter.q || undefined,
+      attr: completeAttrs().map(attrParam),
       page: page.value,
       pageSize: 30,
     });
@@ -237,7 +246,7 @@ watch(() => filter.q, () => {
   clearTimeout(searchTimer);
   searchTimer = setTimeout(() => load(), 300);
 });
-watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team, filter.priority, filter.intent, filter.aiTier, filter.slaOverdue], () => load());
+watch(() => [filter.assignee, filter.status, filter.needsHuman, filter.mentioned, filter.tag, filter.team, filter.priority, filter.intent, filter.aiTier, filter.slaOverdue, JSON.stringify(completeAttrs())], () => load());
 
 function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.needsHuman = kind === 'human';
@@ -245,7 +254,7 @@ function folder(kind: 'mine' | 'unassigned' | 'all' | 'human' | 'mentions') {
   filter.assignee = kind === 'mine' ? 'me' : kind === 'unassigned' ? 'unassigned' : 'all';
   filter.status = 'open';
   filter.team = '';
-  Object.assign(filter, { priority: '', intent: '', aiTier: '', slaOverdue: false, tag: '' });
+  Object.assign(filter, { priority: '', intent: '', aiTier: '', slaOverdue: false, tag: '', attrs: [] });
   activeView.value = '';
 }
 /** A team folder: 'mine' = all my teams. */
@@ -379,7 +388,7 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
       <div class="list-head">
         <div class="row" style="gap: 6px">
           <el-input ref="searchInput" v-model="filter.q" :prefix-icon="Search" :placeholder="t('Search messages, emails, order or #number')" clearable />
-          <el-popover trigger="click" :width="260" placement="bottom-end">
+          <el-popover trigger="click" :width="420" placement="bottom-end">
             <template #reference>
               <el-badge :value="extraFilters" :hidden="!extraFilters">
                 <el-button :icon="Filter" :aria-label="t('Filter')" :title="t('Filter')" />
@@ -399,6 +408,8 @@ const tierClass = (tier: string | null) => (tier ? tier.toLowerCase() : '');
                 <el-option v-for="tier in ['A', 'B', 'C']" :key="tier" :value="tier" :label="tier" />
               </el-select>
               <el-checkbox v-model="filter.slaOverdue">{{ t('SLA overdue') }}</el-checkbox>
+              <label>{{ t('Custom attributes') }}</label>
+              <AttributeConditions v-model="filter.attrs" size="small" />
               <div class="row" style="justify-content: space-between; margin-top: 6px">
                 <el-checkbox v-if="can('users.manage')" v-model="shareView" size="small">{{ t('Share') }}</el-checkbox>
                 <span v-else />

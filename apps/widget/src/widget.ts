@@ -19,6 +19,11 @@ const SSE_RETRY = 60_000;
 export interface Identity {
   name?: string;
   email?: string;
+  /** Signed by the store page: HMAC-SHA256 of "<lowercased email>:<expires>" with the channel's identity secret. */
+  identifierHash?: string;
+  expires?: number;
+  /** Customer attributes the store marked visitor-editable. */
+  customAttributes?: Record<string, string | number | boolean>;
 }
 
 interface Pending {
@@ -558,7 +563,19 @@ export class Widget {
   identify(p: Identity): void {
     const next: Identity = { ...this.identity };
     if (p && typeof p.name === 'string' && p.name.trim()) next.name = p.name.trim().slice(0, 120);
-    if (p && typeof p.email === 'string' && EMAIL_RE.test(p.email.trim())) next.email = p.email.trim();
+    if (p && typeof p.email === 'string' && EMAIL_RE.test(p.email.trim())) {
+      // A different address than the one the store signed: the signature no longer applies.
+      if (next.email && next.email.toLowerCase() !== p.email.trim().toLowerCase()) {
+        delete next.identifierHash;
+        delete next.expires;
+      }
+      next.email = p.email.trim();
+    }
+    if (p && typeof p.identifierHash === 'string' && typeof p.expires === 'number' && next.email) {
+      next.identifierHash = p.identifierHash;
+      next.expires = p.expires;
+    }
+    if (p && p.customAttributes && typeof p.customAttributes === 'object') next.customAttributes = { ...next.customAttributes, ...p.customAttributes };
     this.identity = next;
     storage.set(this.k('id'), JSON.stringify(next));
     this.nameIn.value = next.name || '';
@@ -569,9 +586,10 @@ export class Widget {
   }
 
   private pushIdentity(): void {
-    const { name, email } = this.identity;
-    if (!name && !email) return;
-    this.authed(() => this.api.req('POST', '/identify', { name, email }, true)).catch(() => {});
+    const { name, email, identifierHash, expires, customAttributes } = this.identity;
+    if (!name && !email && !customAttributes) return;
+    const signed = identifierHash && expires && expires * 1000 > Date.now() ? { identifierHash, expires } : {};
+    this.authed(() => this.api.req('POST', '/identify', { name, email, ...signed, ...(customAttributes && { customAttributes }) }, true)).catch(() => {});
   }
 
   private saveForm(): void {

@@ -294,6 +294,24 @@ export class StoresService {
   }
 
   /** New inbound secret for an email channel (the old one stops working). */
+  /** Widget channels: new secret for signed visitor identities (old signatures stop working at once). Shown once. */
+  async rotateIdentitySecret(actor: Actor, id: string) {
+    const c = await this.channelRow(id);
+    if (c.kind !== 'widget') throw invalid('Only chat widget channels have an identity secret');
+    const secret = randomToken(32);
+    const secrets = c.secrets ? parseJson<Record<string, string>>(this.box.decrypt(c.secrets), {}) : {};
+    secrets.identitySecret = secret;
+    await this.db.updateTable('channels').set({ secrets: this.box.encrypt(JSON.stringify(secrets)), updated_at: new Date() }).where('id', '=', id).execute();
+    await this.audit.record(actor, { action: 'channel.identity_secret_rotated', entityType: 'channel', entityId: id });
+    return { identitySecret: secret };
+  }
+
+  /** The identity secret of a widget channel, or null when verification is not set up. */
+  identitySecret(c: ChannelRow): string | null {
+    if (!c.secrets) return null;
+    return parseJson<Record<string, string>>(this.box.decrypt(c.secrets), {}).identitySecret ?? null;
+  }
+
   async rotateInboundSecret(actor: Actor, id: string) {
     const c = await this.channelRow(id);
     if (c.kind !== 'email') throw invalid('Only email channels have an inbound secret');

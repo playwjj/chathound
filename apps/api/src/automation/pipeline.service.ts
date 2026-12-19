@@ -1,7 +1,7 @@
 import { Inject, Injectable, Logger, OnApplicationShutdown } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
 import { HttpStatus } from '@nestjs/common';
-import { ApiError, invalid, notFound } from '../common/errors.js';
+import { ApiError, invalid, notFound, errorMessage } from '../common/errors.js';
 import { parseJson } from '../common/json.js';
 import type { Actor } from '../auth/actor.js';
 import { AiService, type Classification } from '../ai/ai.service.js';
@@ -10,7 +10,7 @@ import { autoSendBlocker } from '../ai/guardrails.js';
 import { AiRunsService } from '../ai/runs.service.js';
 import { CommerceService } from '../commerce/commerce.service.js';
 import { ConversationsService } from '../conversations/conversations.service.js';
-import { renderTemplate } from '../conversations/macros.service.js';
+import { renderTemplate, attributeVars } from '../conversations/macros.service.js';
 import { JobsService } from '../jobs/jobs.js';
 import { EventBus } from '../events/event-bus.js';
 import { EmailService } from '../email/email.service.js';
@@ -20,6 +20,7 @@ import { MaintenanceService } from '../maintenance/maintenance.service.js';
 import { HealthService } from '../maintenance/health.service.js';
 import { isOpen, DEFAULT_AUTO_REPLY, type AutoReplySettings, type BusinessHours } from '../stores/business-hours.js';
 import { AutomationService, type RuleFacts } from './automation.service.js';
+import { AttributesService } from '../attributes/attributes.service.js';
 
 /** An agent replied within this window: AI drafts only, no auto-replies. */
 const HUMAN_ACTIVE_MS = 30 * 60_000;
@@ -62,6 +63,7 @@ export class PipelineService implements OnApplicationShutdown {
     private readonly maintenance: MaintenanceService,
     private readonly assignment: AssignmentService,
     private readonly health: HealthService,
+    private readonly attributes: AttributesService,
   ) {
     jobs.register({ type: 'conversation.inbound', maxAttempts: 2, run: (ctx) => this.process(ctx.job.payload.conversationId, ctx.job.payload.messageId, ctx.job.payload.created === true) });
     jobs.register({ type: 'ai.draft', maxAttempts: 1, run: (ctx) => this.draftOnDemand(ctx.job.payload.conversationId, ctx.job.payload.instruction) });
@@ -104,7 +106,7 @@ export class PipelineService implements OnApplicationShutdown {
 
     const store = await this.db.selectFrom('stores').selectAll().where('id', '=', conv.store_id).executeTakeFirstOrThrow();
     const channel = await this.db.selectFrom('channels').select(['kind']).where('id', '=', conv.channel_id).executeTakeFirstOrThrow();
-    const customer = await this.db.selectFrom('customers').select(['id', 'name', 'email']).where('id', '=', conv.customer_id).executeTakeFirstOrThrow();
+    const customer = await this.db.selectFrom('customers').select(['id', 'name', 'email', 'custom_attributes']).where('id', '=', conv.customer_id).executeTakeFirstOrThrow();
     if (created && customer.email) {
       await this.commerce.refreshCustomerOrders(customer.id).catch((e) => this.logger.warn(`Order refresh failed: ${e}`));
     }
@@ -142,8 +144,16 @@ export class PipelineService implements OnApplicationShutdown {
       latestOrderFulfillment: latestOrder?.fulfillment_status ?? null,
       latestOrderTotal: latestOrder?.total === null || latestOrder?.total === undefined ? null : Number(latestOrder.total),
       outsideHours: !open,
+      conversationAttributes: parseJson<Record<string, unknown>>(conv.custom_attributes ?? null, {}),
+      customerAttributes: parseJson<Record<string, unknown>>(customer.custom_attributes ?? null, {}),
     };
-    const vars = { 'customer.first_name': customer.name?.split(/\s+/)[0] ?? '', 'customer.name': customer.name ?? '', 'store.name': store.name };
+    const vars = {
+      'customer.first_name': customer.name?.split(/\s+/)[0] ?? '',
+      'customer.name': customer.name ?? '',
+      'store.name': store.name,
+      ...attributeVars('conversation', conv.custom_attributes),
+      ...attributeVars('customer', customer.custom_attributes),
+    };
     const actor: Actor = AutomationService.actor;
     const rules = await this.automation.matching(conv.store_id, facts);
     let disableAi = false;
@@ -157,6 +167,14 @@ export class PipelineService implements OnApplicationShutdown {
       if (a.priority) patch.priority = a.priority;
       if (a.needsHuman) patch.needs_human = 1;
       if (Object.keys(patch).length) await this.conversations.systemUpdate(conversationId, patch);
+      if (a.setAttributes) {
+        try {
+          await this.attributes.setConversation(actor, conversationId, a.setAttributes);
+        } catch (e) {
+          // A definition changed since the rule was saved: note it, do not stop the pipeline.
+          await this.conversations.event(conversationId, `Rule "${r.name}" could not set attributes: ${errorMessage(e)}`);
+        }
+      }
       if (a.reply) {
         await this.conversations.reply(actor, conversationId, { text: renderTemplate(a.reply, vars) }, { senderType: 'system' });
         ruleReplied = true;

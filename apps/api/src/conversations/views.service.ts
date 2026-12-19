@@ -8,6 +8,7 @@ import { DATABASE, type Database } from '../db/database.js';
 import type { Selectable } from 'kysely';
 import type { SavedViewsTable } from '../db/schema.js';
 import { ConversationsService, PRIORITIES, STATUSES } from './conversations.service.js';
+import { cleanConditions, type AttrCondition } from '../attributes/conditions.js';
 
 /** What a view may filter on: the same fields as the conversation list. */
 export interface ViewFilters {
@@ -23,6 +24,8 @@ export interface ViewFilters {
   needsHuman?: boolean;
   slaOverdue?: boolean;
   q?: string;
+  /** Custom attribute conditions (all must match). */
+  attributes?: AttrCondition[];
 }
 
 const STRING_KEYS = ['status', 'storeId', 'channelId', 'assignee', 'teamId', 'tag', 'priority', 'intent', 'aiTier', 'q'] as const;
@@ -31,6 +34,7 @@ const BOOL_KEYS = ['needsHuman', 'slaOverdue'] as const;
 export function cleanFilters(raw: Record<string, unknown>): ViewFilters {
   const out: ViewFilters = {};
   for (const k of Object.keys(raw)) {
+    if (k === 'attributes') continue;
     if (!(STRING_KEYS as readonly string[]).includes(k) && !(BOOL_KEYS as readonly string[]).includes(k)) throw invalid(`Unknown filter: ${k}`);
   }
   for (const k of STRING_KEYS) {
@@ -48,6 +52,8 @@ export function cleanFilters(raw: Record<string, unknown>): ViewFilters {
   if (out.status && out.status !== 'all' && !(STATUSES as readonly string[]).includes(out.status)) throw invalid('Unknown status');
   if (out.priority && !(PRIORITIES as readonly string[]).includes(out.priority)) throw invalid('Unknown priority');
   if (out.aiTier && !['A', 'B', 'C'].includes(out.aiTier)) throw invalid('Unknown AI tier');
+  const attributes = cleanConditions(raw.attributes);
+  if (attributes.length) out.attributes = attributes;
   return out;
 }
 

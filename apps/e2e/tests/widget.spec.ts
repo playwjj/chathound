@@ -72,3 +72,35 @@ test('widget: return request form becomes a tagged conversation with an order ch
   const msgs = await json(api.get(`/v1/conversations/${conv.id}/messages`));
   expect(msgs.find((m: any) => m.kind === 'note')?.text).toMatch(/not among the synced orders/);
 });
+
+test('widget: a store-signed identity makes the visitor a verified customer', async ({ page }) => {
+  const { createHmac } = await import('node:crypto');
+  const api = await adminApi();
+  const { store, widget } = await seedStore(api, `E2E identity ${Date.now()}`);
+  const { identitySecret } = await json(api.post(`/v1/channels/${widget.id}/rotate-identity-secret`));
+  const email = `vera.${Date.now()}@example.com`;
+  const expires = Math.floor(Date.now() / 1000) + 3600;
+  const identifierHash = createHmac('sha256', identitySecret).update(`${email}:${expires}`).digest('hex');
+  const identity = JSON.stringify({ email, name: 'Vera', expires, identifierHash });
+  await page.route('http://127.0.0.1:3399/', (route) =>
+    route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html><html><body><h1>Shop</h1><script>window.ChatHoundSettings = { identity: ${identity} };</script><script src="${BASE}/widget/widget.js" data-channel="${widget.publicKey}" async></script></body></html>`,
+    }),
+  );
+  await page.goto('http://127.0.0.1:3399/');
+  await page.locator('#chathound-widget .l').click();
+  const input = page.locator('#chathound-widget textarea').last();
+  await input.fill('Where is my parcel?');
+  await input.press('Enter');
+  await expect(page.locator('#chathound-widget .m.v').last()).toContainText('Where is my parcel?');
+  let conv: any;
+  await expect
+    .poll(async () => {
+      conv = (await json(api.get(`/v1/conversations?storeId=${store.id}`))).data[0];
+      return conv?.customer?.email ?? null;
+    })
+    .toBe(email);
+  const customer = await json(api.get(`/v1/customers/${conv.customer.id}`));
+  expect(customer.verified).toBe(true);
+});

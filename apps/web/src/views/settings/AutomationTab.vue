@@ -4,6 +4,8 @@ import { ElMessage, ElMessageBox } from 'element-plus';
 import { api, errorText } from '../../api';
 import { session } from '../../session';
 import { t } from '../../i18n';
+import AttributeConditions from '../../components/AttributeConditions.vue';
+import AttributeList, { type AttributeDef } from '../../components/AttributeList.vue';
 
 const INTENTS = ['order_status', 'order_tracking', 'shipping_policy', 'return_policy', 'store_info', 'product_question', 'sizing', 'general', 'greeting', 'refund_request', 'cancellation', 'discount_request', 'compensation', 'complaint', 'delivery_promise', 'spam'];
 const rules = ref<any[]>([]);
@@ -11,6 +13,7 @@ const agents = ref<any[]>([]);
 const teams = ref<Array<{ id: string; name: string }>>([]);
 const editing = ref<any>(null);
 const f = reactive<any>({});
+const convDefs = ref<AttributeDef[]>([]);
 
 async function load() {
   rules.value = await api.get('/automation-rules', { storeId: session.storeId });
@@ -19,6 +22,7 @@ onMounted(async () => {
   await load();
   agents.value = await api.get('/users/directory');
   teams.value = await api.get('/teams');
+  convDefs.value = await api.get('/attributes', { appliesTo: 'conversation' }).catch(() => []);
 });
 
 function edit(r?: any) {
@@ -35,6 +39,8 @@ function edit(r?: any) {
     newConversation: c.newConversation ?? null,
     outsideHours: c.outsideHours ?? null,
     orderTotalMin: c.orderTotalMin ?? undefined,
+    attributes: c.attributes ?? [],
+    setAttributes: { ...(a.setAttributes ?? {}) },
     addTags: (a.addTags ?? []).join(', '),
     assignTo: a.assignTo ?? '',
     assignTeam: a.assignTeam ?? '',
@@ -55,7 +61,10 @@ async function save() {
   if (f.newConversation !== null && f.newConversation !== '') conditions.newConversation = f.newConversation;
   if (f.outsideHours !== null && f.outsideHours !== '') conditions.outsideHours = f.outsideHours;
   if (f.orderTotalMin !== undefined && f.orderTotalMin !== null && f.orderTotalMin !== '') conditions.orderTotalMin = Number(f.orderTotalMin);
+  const attrs = (f.attributes as any[]).filter((x) => x.op === 'set' || x.op === 'unset' || (x.value !== undefined && x.value !== ''));
+  if (attrs.length) conditions.attributes = attrs;
   const actions: any = {};
+  if (Object.keys(f.setAttributes).length) actions.setAttributes = f.setAttributes;
   if (list(f.addTags).length) actions.addTags = list(f.addTags);
   if (f.assignTo) actions.assignTo = f.assignTo;
   if (f.assignTeam) actions.assignTeam = f.assignTeam;
@@ -93,6 +102,7 @@ function describe(r: any) {
   if (c.newConversation) parts.push(t('new conversation'));
   if (c.outsideHours) parts.push(t('outside hours'));
   if (c.orderTotalMin !== undefined) parts.push(t('latest order ≥ {n}', { n: c.orderTotalMin }));
+  for (const a of c.attributes ?? []) parts.push(`${a.key} ${t(`attrOp.${a.op}`)}${a.value !== undefined ? ` ${a.value}` : ''}`);
   return parts.join(' · ') || t('every message');
 }
 </script>
@@ -137,6 +147,7 @@ function describe(r: any) {
         <el-form-item :label="t('Latest order total at least (order currency)')">
           <el-input-number v-model="f.orderTotalMin" :min="0" :controls="false" style="width: 160px" />
         </el-form-item>
+        <el-form-item :label="t('Custom attributes')"><AttributeConditions v-model="f.attributes" /></el-form-item>
         <h4>{{ t('Then') }}</h4>
         <div class="row">
           <el-form-item :label="t('Add tags')" class="grow"><el-input v-model="f.addTags" /></el-form-item>
@@ -151,6 +162,9 @@ function describe(r: any) {
           <el-form-item :label="t('Priority')"><el-select v-model="f.priority" clearable style="width: 130px"><el-option v-for="p in ['low', 'normal', 'high', 'urgent']" :key="p" :label="t(`priority.${p}`)" :value="p" /></el-select></el-form-item>
           <el-form-item :label="t('Status')"><el-select v-model="f.status" clearable style="width: 130px"><el-option v-for="s in ['pending', 'resolved', 'snoozed']" :key="s" :label="t(`status.${s}`)" :value="s" /></el-select></el-form-item>
         </div>
+        <el-form-item v-if="convDefs.length" :label="t('Set conversation attributes')">
+          <AttributeList style="width: 100%; max-width: 360px" :defs="convDefs" :values="f.setAttributes" editable @save="(k: string, v: unknown) => { if (v === null) delete f.setAttributes[k]; else f.setAttributes[k] = v; }" />
+        </el-form-item>
         <el-form-item :label="t('Send a fixed reply (not AI)')"><el-input v-model="f.reply" type="textarea" :rows="2" /></el-form-item>
         <el-checkbox v-model="f.disableAi">{{ t('No AI replies') }}</el-checkbox>
         <el-checkbox v-model="f.needsHuman">{{ t('Mark as needs human') }}</el-checkbox>

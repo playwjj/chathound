@@ -38,7 +38,8 @@ function qs(query?: Record<string, unknown>) {
   const s = new URLSearchParams(
     Object.entries(query)
       .filter(([, v]) => v !== undefined && v !== null && v !== '')
-      .map(([k, v]) => [k, String(v)]),
+      // Arrays repeat the key (?attr=a&attr=b).
+      .flatMap(([k, v]) => (Array.isArray(v) ? v.map((x) => [k, String(x)]) : [[k, String(v)]])),
   ).toString();
   return s ? `?${s}` : '';
 }

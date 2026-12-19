@@ -48,6 +48,7 @@ function edit(c?: any, kind?: 'email' | 'widget') {
     offlineMode: s.offlineMode ?? 'message',
     articleSuggestions: s.articleSuggestions ?? true,
     returnRequests: s.returnRequests ?? true,
+    greetingRules: (s.greetingRules ?? []).map((r: any) => ({ ...r })),
   });
 }
 
@@ -56,7 +57,7 @@ async function save() {
   const settings =
     kind === 'email'
       ? { address: form.address, fromName: form.fromName, signature: form.signature, smtp: form.smtpHost ? { host: form.smtpHost, port: Number(form.smtpPort), secure: form.smtpSecure, username: form.smtpUser } : null, imap: form.imapOn ? { host: form.imapHost, port: Number(form.imapPort), secure: form.imapSecure, username: form.imapUser, mailbox: form.imapMailbox } : null }
-      : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode, articleSuggestions: form.articleSuggestions, returnRequests: form.returnRequests };
+      : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode, articleSuggestions: form.articleSuggestions, returnRequests: form.returnRequests, greetingRules: form.greetingRules.filter((r: any) => r.path.trim() || r.greeting.trim()) };
   const secrets: Record<string, string> = {};
   if (form.smtpPassword) secrets.smtpPassword = form.smtpPassword;
   if (form.imapPassword) secrets.imapPassword = form.imapPassword;
@@ -292,6 +293,21 @@ function copy(text: string) {
             </el-form-item>
           </div>
           <el-form-item :label="t('Greeting')"><el-input v-model="form.greeting" /></el-form-item>
+          <el-form-item :label="t('Greetings on specific pages')">
+            <div class="grules">
+              <p class="muted small">{{ t('The first rule that matches the page address wins; other pages get the greeting above.') }}</p>
+              <div v-for="(r, i) in form.greetingRules" :key="i" class="grule">
+                <el-select v-model="r.match" size="small" style="width: 130px">
+                  <el-option value="contains" :label="t('Path contains')" />
+                  <el-option value="prefix" :label="t('Path starts with')" />
+                </el-select>
+                <el-input v-model="r.path" size="small" placeholder="/products/" style="width: 160px" maxlength="200" />
+                <el-input v-model="r.greeting" size="small" :placeholder="t('Greeting')" maxlength="500" class="grow" />
+                <el-button size="small" text type="danger" :aria-label="t('Remove')" @click="form.greetingRules.splice(i, 1)">✕</el-button>
+              </div>
+              <el-button v-if="form.greetingRules.length < 20" size="small" @click="form.greetingRules.push({ match: 'contains', path: '', greeting: '' })">{{ t('Add page rule') }}</el-button>
+            </div>
+          </el-form-item>
           <el-form-item><el-checkbox v-model="form.requireEmail">{{ t('Ask for an email before chatting') }}</el-checkbox></el-form-item>
           <el-form-item><el-checkbox v-model="form.articleSuggestions">{{ t('Suggest help center articles before the visitor starts a chat') }}</el-checkbox></el-form-item>
           <el-form-item><el-checkbox v-model="form.returnRequests">{{ t('Offer the return or exchange form') }}</el-checkbox></el-form-item>
@@ -310,6 +326,9 @@ function copy(text: string) {
 </template>
 
 <style scoped>
+.grules { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.grule { display: flex; gap: 6px; align-items: center; }
+.grule .grow { flex: 1; }
 pre.code { white-space: pre-wrap; word-break: break-all; margin: 4px 0; }
 .ch { margin-bottom: 12px; }
 .code { display: block; background: var(--ch-surface-2); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: nowrap; }

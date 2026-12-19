@@ -1,8 +1,11 @@
+import type { GreetingRule } from '../../api/src/widget/greeting-rules';
 export interface WidgetConfig {
   storeName: string;
   color: string;
   position: 'right' | 'left';
   greeting: string;
+  /** Page-specific greetings; the first rule matching location.pathname wins. */
+  greetingRules?: GreetingRule[];
   requireEmail: boolean;
   offlineMode: 'message' | 'hide';
   returnRequests?: boolean;

@@ -878,5 +878,10 @@ const zhCN: Record<string, string> = {
   "On this device": "在本设备上",
   "This browser cannot receive push notifications here (they need HTTPS and a supporting browser).": "当前浏览器无法在此接收推送（需要 HTTPS 和支持推送的浏览器）。",
   "The browser blocked notifications for this site. Allow them in the site settings, then try again.": "浏览器已阻止本站通知。请在网站设置中允许后重试。",
+  "Greetings on specific pages": "特定页面的欢迎语",
+  "The first rule that matches the page address wins; other pages get the greeting above.": "按顺序匹配页面地址，第一条命中的规则生效；其他页面使用上面的欢迎语。",
+  "Path contains": "路径包含",
+  "Path starts with": "路径开头是",
+  "Add page rule": "添加页面规则",
 };
 export default zhCN;

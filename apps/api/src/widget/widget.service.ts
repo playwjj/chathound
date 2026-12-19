@@ -95,6 +95,7 @@ export class WidgetService {
       color: settings.color,
       position: settings.position,
       greeting: settings.greeting,
+      greetingRules: settings.greetingRules ?? [],
       requireEmail: settings.requireEmail,
       offlineMode: settings.offlineMode,
       returnRequests: settings.returnRequests !== false,

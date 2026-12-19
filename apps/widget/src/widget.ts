@@ -1,4 +1,5 @@
 import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig, type ContactField } from './api';
+import { greetingFor } from '../../api/src/widget/greeting-rules';
 import { h, icon, linkify, sanitizedFragment } from './dom';
 import { isZh, strings } from './i18n';
 import { css } from './styles';
@@ -121,8 +122,9 @@ export class Widget {
 
     // Messages
     this.list = h('div', { class: 'ls', role: 'log', 'aria-live': 'polite' });
-    if (cfg.greeting) {
-      this.greetEl = this.bubble('bot', null, cfg.greeting);
+    const greeting = greetingFor(cfg.greetingRules, location.pathname, cfg.greeting);
+    if (greeting) {
+      this.greetEl = this.bubble('bot', null, greeting);
       this.list.append(this.greetEl);
     }
 

@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { sql } from 'kysely';
+import { sql, type Selectable } from 'kysely';
 import { DATABASE, type Database } from '../db/database.js';
 import type { CustomersTable } from '../db/schema.js';
 import { AuditService, type Executor } from '../audit/audit.service.js';
@@ -15,7 +15,7 @@ export function normaliseEmail(email: string | null | undefined): string | null 
   return e && /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(e) ? e.slice(0, 255) : null;
 }
 
-export function customerView(c: CustomersTable) {
+export function customerView(c: Selectable<CustomersTable>) {
   return {
     id: c.id,
     storeId: c.store_id,
@@ -26,6 +26,7 @@ export function customerView(c: CustomersTable) {
     timezone: c.timezone,
     tags: parseJson<string[]>(c.tags, []),
     note: c.note,
+    customAttributes: parseJson<Record<string, unknown>>(c.custom_attributes ?? null, {}),
     createdAt: c.created_at,
     updatedAt: c.updated_at,
   };
@@ -51,7 +52,7 @@ export class CustomersService {
   }
 
   /** Customer for a verified email (inbound mail sender, store order). */
-  async findOrCreateByEmail(storeId: string, email: string, name?: string | null, trx: Executor = this.db): Promise<CustomersTable> {
+  async findOrCreateByEmail(storeId: string, email: string, name?: string | null, trx: Executor = this.db): Promise<Selectable<CustomersTable>> {
     const e = normaliseEmail(email);
     if (!e) throw invalid('Not an email address');
     const existing = await trx.selectFrom('customers').selectAll().where('store_id', '=', storeId).where('email', '=', e).executeTakeFirst();
@@ -79,7 +80,7 @@ export class CustomersService {
   }
 
   /** Anonymous widget visitor: its own customer, keyed by the visitor id. */
-  async findOrCreateVisitor(storeId: string, visitorId: string): Promise<CustomersTable> {
+  async findOrCreateVisitor(storeId: string, visitorId: string): Promise<Selectable<CustomersTable>> {
     const ident = await this.db
       .selectFrom('customer_identities')
       .select('customer_id')
@@ -230,6 +231,8 @@ export class CustomersService {
           phone: target.phone ?? source.phone,
           tags: JSON.stringify(tags),
           note: [target.note, source.note].filter(Boolean).join('\n\n') || null,
+          // Custom attributes: the target's values win, the source fills the gaps.
+          custom_attributes: target.custom_attributes || source.custom_attributes ? JSON.stringify({ ...parseJson(source.custom_attributes, {}), ...parseJson(target.custom_attributes, {}) }) : null,
           updated_at: new Date(),
         })
         .where('id', '=', targetId)

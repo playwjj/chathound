@@ -133,7 +133,7 @@ describe('CatalogHound integration', () => {
     assert.equal(cust.orders.length, 1);
     const o = cust.orders[0];
     assert.deepEqual([o.number, o.total, o.currency, o.fulfillmentStatus], ['#2001', '89.90', 'EUR', 'fulfilled']);
-    assert.deepEqual(o.tracking[0], { carrier: 'Colissimo', number: '6A123', url: 'https://track.test/6A123', status: 'success' });
+    assert.deepEqual(o.tracking[0], { carrier: 'Colissimo', number: '6A123', url: 'https://track.test/6A123', status: 'success', urlSource: 'store' });
     assert.equal(o.adminUrl, 'https://pim.test/orders/O1');
     assert.equal(o.shippingAddress.country, 'FR');
   });

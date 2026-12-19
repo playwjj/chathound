@@ -44,6 +44,16 @@ const en = {
   cancel: 'Cancel',
   returnSent: "Request sent. We'll review it and reply here.",
   fillRequired: 'Please fill in the order number, a valid email and the items.',
+  helpTitle: 'Find an answer',
+  helpSearch: 'Search our help articles',
+  helpSuggested: 'These articles might help',
+  helpNone: 'No matching articles. Send us a message below.',
+  back: 'Back',
+  solved: 'Did this answer your question?',
+  solvedYes: 'Yes, thanks',
+  solvedNo: 'No, chat with us',
+  solvedThanks: 'Glad it helped!',
+  fullArticle: 'Open full article',
 };
 
 export type Strings = typeof en;
@@ -94,6 +104,16 @@ const zh: Strings = {
   cancel: '取消',
   returnSent: '申请已提交，我们核实后会在这里回复您。',
   fillRequired: '请填写订单号、有效邮箱和商品。',
+  helpTitle: '先找找答案',
+  helpSearch: '搜索帮助文章',
+  helpSuggested: '这些文章可能有帮助',
+  helpNone: '没有找到相关文章，可以直接在下方留言。',
+  back: '返回',
+  solved: '问题解决了吗？',
+  solvedYes: '解决了，谢谢',
+  solvedNo: '没有，联系客服',
+  solvedThanks: '很高兴帮到您！',
+  fullArticle: '查看完整文章',
 };
 
 export const isZh = (): boolean => /^zh/i.test((typeof navigator !== 'undefined' && navigator.language) || '');

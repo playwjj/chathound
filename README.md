@@ -47,9 +47,9 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome). T
 
 - **Unified inbox** — email (IMAP polling or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
 - **Agent console** — saved views, ⌘K command palette, notification center, keyboard shortcuts, getting-started checklist, presence and auto-assignment
-- **Customer sidebar** — profile, orders, tracking, conversation history; widget order lookup and return/exchange requests
+- **Customer sidebar** — profile, orders, tracking links (carrier recognised when the store gives only a number), custom attributes, conversation history; widget order lookup and return/exchange requests
 - **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog
-- **Knowledge base** — policies, FAQ and product catalog with RAG retrieval; keyword fallback when embeddings are unavailable
+- **Knowledge base & help center** — policies, FAQ and product catalog with RAG retrieval (keyword fallback when embeddings are unavailable); publish articles to a public help center at `/help/<address>` and have the widget suggest them before a chat starts, with views, votes and chats-avoided counts
 - **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
 - **Operations** — automation rules (including order-amount routing), business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
 - **History import** — MBOX, generic CSV/JSON, and Help Scout / Gorgias exports: their report & analytics CSV columns are recognised, and API JSON (Help Scout threads, Gorgias messages, internal notes included) imports full thread history. Note their UI CSV exports contain no message bodies (Gorgias analytics has public message text); attachment files are not in those exports, so file names are noted in the message. Imports trigger no AI, automation or mail, and re-running a file skips what is already there
@@ -97,6 +97,10 @@ Settings → Store connections. All read-only; ChatHound never writes to your st
 - **Shopify** — custom app access token, or Client ID + Client secret with automatic token renewal. `read_orders` is required; without `read_customers` orders still sync (matched to customers by email) with a visible warning.
 - **WooCommerce** — consumer key/secret from the REST API settings.
 - **CatalogHound** — scoped API token; products flow into the knowledge base, and the AI checks **live stock / restock ETA** through CatalogHound when customers ask about availability (cited, never guessed; honest fallback when not connected).
+
+### Help center
+
+Settings → Help center: choose an address (`/help/<address>`), turn it on, and tick **Publish to the help center** on the knowledge-base articles customers should see. Pages are plain server-rendered HTML (searchable, indexable, no scripts); the widget suggests the same articles. Put the help center on your store's own domain by proxying `/help/` to ChatHound, or link to it as is.
 
 ### Website widget
 

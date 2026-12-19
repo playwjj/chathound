@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import { Search, Plus } from '@element-plus/icons-vue';
@@ -18,12 +18,15 @@ const page = ref(1);
 const mode = ref<'embedding' | 'keyword'>('keyword');
 const unindexed = ref(0);
 const editing = ref<any>(null);
-const form = reactive({ title: '', body: '', isActive: true });
+const form = reactive({ title: '', body: '', isActive: true, isPublic: false, category: '', slug: '' });
+const published = ref('');
+const help = ref<{ enabled: boolean; url: string | null } | null>(null);
+const categories = ref<string[]>([]);
 const testQ = ref('');
 const testHits = ref<any[] | null>(null);
 
 async function load() {
-  const r = await api.get<Page<any>>('/kb/articles', { storeId: session.storeId, source: source.value || undefined, q: q.value || undefined, page: page.value, pageSize: 20 });
+  const r = await api.get<Page<any>>('/kb/articles', { storeId: session.storeId, source: source.value || undefined, q: q.value || undefined, public: published.value || undefined, page: page.value, pageSize: 20 });
   rows.value = r.data;
   total.value = r.total;
 }
@@ -37,11 +40,14 @@ onMounted(async () => {
     form.body = '';
     void router.replace({ query: {} });
   }
+  help.value = await api.get('/help-center', { storeId: session.storeId }).catch(() => null);
+  const pub = await api.get<Page<any>>('/kb/articles', { storeId: session.storeId, public: '1', pageSize: 100 });
+  categories.value = [...new Set(pub.data.map((a: any) => a.category).filter(Boolean))].sort() as string[];
   const m = await api.get('/kb/mode', { storeId: session.storeId });
   mode.value = m.mode;
   unindexed.value = m.unindexed;
 });
-watch([source, q], () => {
+watch([source, q, published], () => {
   page.value = 1;
   void load();
 });
@@ -61,11 +67,19 @@ function edit(row?: any) {
   form.title = row?.title ?? '';
   form.body = row?.body ?? '';
   form.isActive = row?.isActive ?? true;
+  form.isPublic = row?.isPublic ?? false;
+  form.category = row?.category ?? '';
+  form.slug = row?.slug ?? '';
+}
+const canPublish = computed(() => !editing.value?.source || editing.value.source === 'manual');
+function publicUrl(row: any) {
+  return help.value?.enabled && help.value.url && row.isPublic && row.slug ? `${help.value.url}/a/${row.slug}` : null;
 }
 async function save() {
   try {
-    if (editing.value.id) await api.patch(`/kb/articles/${editing.value.id}`, form);
-    else await api.post('/kb/articles', { ...form, storeId: session.storeId });
+    const body = { title: form.title, body: form.body, isActive: form.isActive, ...(canPublish.value && { isPublic: form.isPublic, category: form.category, ...(form.slug && { slug: form.slug }) }) };
+    if (editing.value.id) await api.patch(`/kb/articles/${editing.value.id}`, body);
+    else await api.post('/kb/articles', { ...body, storeId: session.storeId });
     editing.value = null;
     await load();
   } catch (e) {
@@ -112,11 +126,21 @@ async function test() {
             <el-radio-button value="product">{{ t('Products') }}</el-radio-button>
             <el-radio-button value="reply">{{ t('Saved replies') }}</el-radio-button>
           </el-radio-group>
+          <el-select v-model="published" size="small" style="width: 150px" :placeholder="t('Help center')" clearable>
+            <el-option value="1" :label="t('Published')" />
+            <el-option value="0" :label="t('Internal only')" />
+          </el-select>
           <span class="grow" />
           <el-input v-model="q" :prefix-icon="Search" size="small" clearable style="max-width: 220px" :placeholder="t('Search')" />
         </div>
         <el-table :data="rows" @row-click="edit">
-          <el-table-column prop="title" :label="t('Title')" min-width="220" />
+          <el-table-column :label="t('Title')" min-width="220">
+            <template #default="{ row }">
+              {{ row.title }}
+              <el-tag v-if="row.isPublic" size="small" type="success" style="margin-left: 6px">{{ t('Published') }}</el-tag>
+              <span v-if="row.category" class="muted small" style="margin-left: 6px">{{ row.category }}</span>
+            </template>
+          </el-table-column>
           <el-table-column :label="t('Source')" width="120"><template #default="{ row }">{{ t(`source.${row.source}`) }}</template></el-table-column>
           <el-table-column :label="t('Active')" width="80">
             <template #default="{ row }"><el-switch :model-value="row.isActive" size="small" :disabled="!can('kb.write')" @click.stop @change="toggle(row)" /></template>
@@ -150,6 +174,23 @@ async function test() {
         <el-form-item :label="t('Title')"><el-input v-model="form.title" /></el-form-item>
         <el-form-item :label="t('Content (Markdown)')"><el-input v-model="form.body" type="textarea" :rows="14" /></el-form-item>
         <el-form-item><el-checkbox v-model="form.isActive">{{ t('Active: the AI may use this article') }}</el-checkbox></el-form-item>
+        <template v-if="canPublish">
+          <el-form-item>
+            <el-checkbox v-model="form.isPublic">{{ t('Publish to the help center and the chat widget') }}</el-checkbox>
+            <a v-if="editing?.id && publicUrl(editing)" :href="publicUrl(editing)!" target="_blank" rel="noopener" class="small" style="margin-left: 10px">{{ t('View page') }} ↗</a>
+          </el-form-item>
+          <div v-if="form.isPublic" class="row" style="gap: 12px">
+            <el-form-item :label="t('Category')" class="grow">
+              <el-select v-model="form.category" filterable allow-create clearable default-first-option style="width: 100%" :placeholder="t('e.g. Orders, Shipping, Returns')">
+                <el-option v-for="c in categories" :key="c" :value="c" :label="c" />
+              </el-select>
+            </el-form-item>
+            <el-form-item :label="t('Address (optional)')" class="grow">
+              <el-input v-model="form.slug" :placeholder="t('Made from the title')" />
+            </el-form-item>
+          </div>
+          <el-alert v-if="form.isPublic && help && !help.enabled" type="info" :closable="false" show-icon :title="t('The help center is off: published articles show in the chat widget only. Turn it on in Settings → Help center.')" />
+        </template>
       </el-form>
       <template #footer>
         <el-button @click="editing = null">{{ t('Cancel') }}</el-button>

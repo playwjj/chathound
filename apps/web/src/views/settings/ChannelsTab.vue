@@ -46,6 +46,8 @@ function edit(c?: any, kind?: 'email' | 'widget') {
     allowedOrigins: (s.allowedOrigins ?? []).join('\n'),
     requireEmail: s.requireEmail ?? false,
     offlineMode: s.offlineMode ?? 'message',
+    articleSuggestions: s.articleSuggestions ?? true,
+    returnRequests: s.returnRequests ?? true,
   });
 }
 
@@ -54,7 +56,7 @@ async function save() {
   const settings =
     kind === 'email'
       ? { address: form.address, fromName: form.fromName, signature: form.signature, smtp: form.smtpHost ? { host: form.smtpHost, port: Number(form.smtpPort), secure: form.smtpSecure, username: form.smtpUser } : null, imap: form.imapOn ? { host: form.imapHost, port: Number(form.imapPort), secure: form.imapSecure, username: form.imapUser, mailbox: form.imapMailbox } : null }
-      : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode };
+      : { color: form.color, position: form.position, greeting: form.greeting, allowedOrigins: form.allowedOrigins.split(/\s+/).filter(Boolean), requireEmail: form.requireEmail, offlineMode: form.offlineMode, articleSuggestions: form.articleSuggestions, returnRequests: form.returnRequests };
   const secrets: Record<string, string> = {};
   if (form.smtpPassword) secrets.smtpPassword = form.smtpPassword;
   if (form.imapPassword) secrets.imapPassword = form.imapPassword;
@@ -249,6 +251,8 @@ function copy(text: string) {
           </div>
           <el-form-item :label="t('Greeting')"><el-input v-model="form.greeting" /></el-form-item>
           <el-form-item><el-checkbox v-model="form.requireEmail">{{ t('Ask for an email before chatting') }}</el-checkbox></el-form-item>
+          <el-form-item><el-checkbox v-model="form.articleSuggestions">{{ t('Suggest help center articles before the visitor starts a chat') }}</el-checkbox></el-form-item>
+          <el-form-item><el-checkbox v-model="form.returnRequests">{{ t('Offer the return or exchange form') }}</el-checkbox></el-form-item>
           <el-form-item :label="t('Outside business hours')">
             <el-radio-group v-model="form.offlineMode"><el-radio value="message">{{ t('Collect a message and email') }}</el-radio><el-radio value="hide">{{ t('Hide the widget') }}</el-radio></el-radio-group>
           </el-form-item>

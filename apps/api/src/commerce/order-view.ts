@@ -1,5 +1,6 @@
 import type { OrderRow } from '../db/schema.js';
 import { parseJson } from '../common/json.js';
+import { trackingLink } from './tracking.js';
 
 export interface OrderLine {
   title: string;
@@ -13,6 +14,14 @@ export interface Tracking {
   number: string | null;
   url: string | null;
   status: string | null;
+}
+
+/** Stored tracking plus a link when the store gave none (derived from the carrier or the number's format). */
+export function withLinks(list: Tracking[]) {
+  return list.map((t) => {
+    const link = trackingLink(t);
+    return { carrier: link?.carrier ?? t.carrier, number: t.number, url: link?.url ?? null, status: t.status, urlSource: link?.source ?? null };
+  });
 }
 
 export function orderView(o: OrderRow) {
@@ -30,7 +39,7 @@ export function orderView(o: OrderRow) {
     total: o.total === null ? null : String(o.total),
     lineItems: parseJson<OrderLine[]>(o.line_items, []),
     shippingAddress: parseJson<Record<string, string | null> | null>(o.shipping_address, null),
-    tracking: parseJson<Tracking[]>(o.tracking, []),
+    tracking: withLinks(parseJson<Tracking[]>(o.tracking, [])),
     adminUrl: o.admin_url,
     placedAt: o.placed_at,
     syncedAt: o.synced_at,

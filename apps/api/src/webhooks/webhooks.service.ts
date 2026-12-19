@@ -152,7 +152,7 @@ export class WebhooksService implements OnModuleInit {
       .selectFrom('conversations')
       .innerJoin('customers', 'customers.id', 'conversations.customer_id')
       .innerJoin('channels', 'channels.id', 'conversations.channel_id')
-      .select(['conversations.id', 'conversations.number', 'conversations.store_id', 'conversations.subject', 'conversations.status', 'customers.id as customer_id', 'customers.email', 'customers.name', 'channels.kind'])
+      .select(['conversations.id', 'conversations.number', 'conversations.store_id', 'conversations.subject', 'conversations.status', 'customers.id as customer_id', 'customers.email', 'customers.name', 'customers.custom_attributes', 'channels.kind'])
       .where('conversations.id', '=', conversationId)
       .executeTakeFirst();
     if (!c) return { conversationId };
@@ -163,7 +163,7 @@ export class WebhooksService implements OnModuleInit {
       subject: c.subject,
       status: c.status,
       channel: c.kind,
-      customer: { id: c.customer_id, email: c.email, name: c.name },
+      customer: { id: c.customer_id, email: c.email, name: c.name, customAttributes: parseJson<Record<string, unknown>>(c.custom_attributes ?? null, {}) },
     };
   }
 

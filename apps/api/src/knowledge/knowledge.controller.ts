@@ -12,17 +12,30 @@ class KbQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @IsString() storeId?: string;
   @ApiPropertyOptional({ enum: ['manual', 'product', 'reply'] }) @IsOptional() @IsIn(['manual', 'product', 'reply']) source?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @ApiPropertyOptional({ enum: ['0', '1'], description: 'Only help center (1) or internal (0) articles' }) @IsOptional() @IsIn(['0', '1']) public?: string;
+  @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(120) category?: string;
 }
+const HELP_FIELDS = {
+  isPublic: 'Shown in the public help center and the chat widget',
+  slug: 'Address in the help center (lowercase, digits, dashes); derived from the title when empty',
+  category: 'Help center section',
+};
 class ArticleDto {
   @ApiProperty() @IsString() storeId: string;
   @ApiProperty() @IsString() @MinLength(1) @MaxLength(500) title: string;
   @ApiProperty({ description: 'Markdown' }) @IsString() @MinLength(1) @MaxLength(200_000) body: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
+  @ApiPropertyOptional({ description: HELP_FIELDS.isPublic }) @IsOptional() @IsBoolean() isPublic?: boolean;
+  @ApiPropertyOptional({ description: HELP_FIELDS.slug }) @IsOptional() @IsString() @MaxLength(120) slug?: string;
+  @ApiPropertyOptional({ description: HELP_FIELDS.category }) @IsOptional() @IsString() @MaxLength(120) category?: string;
 }
 class UpdateArticleDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) title?: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(200_000) body?: string;
   @ApiPropertyOptional() @IsOptional() @IsBoolean() isActive?: boolean;
+  @ApiPropertyOptional({ description: HELP_FIELDS.isPublic }) @IsOptional() @IsBoolean() isPublic?: boolean;
+  @ApiPropertyOptional({ description: HELP_FIELDS.slug }) @IsOptional() @IsString() @MaxLength(120) slug?: string;
+  @ApiPropertyOptional({ description: HELP_FIELDS.category }) @IsOptional() @IsString() @MaxLength(120) category?: string;
 }
 class SearchQuery {
   @ApiProperty() @IsString() storeId: string;
@@ -48,7 +61,8 @@ export class KnowledgeController {
   @Get('articles')
   @RequirePermissions('kb.read')
   list(@CurrentActor() actor: Actor, @Query() q: KbQuery) {
-    return this.kb.list({ ...q, ...this.access.scope(actor, q.storeId) });
+    const { public: pub, ...rest } = q;
+    return this.kb.list({ ...rest, ...(pub !== undefined && { isPublic: pub === '1' }), ...this.access.scope(actor, q.storeId) });
   }
 
   /** Try retrieval as the AI would see it. */

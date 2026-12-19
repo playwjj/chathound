@@ -2,6 +2,19 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
+## 2.0.0 — 2026-12-19
+
+Self-service and richer context.
+
+- **Public help center**: tick "Publish to the help center" on any written knowledge-base article, give it a section, and it appears at `/help/<your-address>`: a fast, plain page with search, categories, related articles and a "Was this helpful?" vote. Internal articles, product entries and saved replies are never published. Turn it on and choose the address, title, colour and contact link under Settings → Help center.
+- **Answers before a chat**: the chat widget now shows your most-read articles when it opens and suggests matching ones while the visitor types. Visitors read the article inside the widget; "Yes, thanks" counts as a chat avoided, "No, chat with us" takes them straight back to the message box. Can be switched off per widget.
+- **Help center numbers**: views, searches, helpful votes and chats avoided, per article, for the last 30 days (Settings → Help center).
+- **Custom attributes**: define your own fields for conversations and customers — text, number, date, list, checkbox or link (warranty number, membership level, VIP since…). Agents fill them in the sidebar; the API returns them as `customAttributes` (the `conversation.created` webhook includes the customer's), and `PUT /v1/conversations/{id}/attributes` / `PUT /v1/customers/{id}/attributes` set them.
+- **Tracking links for every shipment**: when the store reports a tracking number without a link (common with WooCommerce), ChatHound recognises the carrier (UPS, USPS, FedEx, DHL, Royal Mail, Canada Post, Australia Post, Deutsche Post, SF Express, China Post/EMS, YunExpress, DPD, GLS, PostNL) and builds one; unknown carriers get a universal tracking page. The sidebar, the AI's order answers and the `{{order.tracking_url}}` macro all use it.
+- The widget settings now include the existing "Offer the return or exchange form" switch, which could only be changed through the API before.
+
+Upgrading: migrations run on start (two new tables, a few new columns); nothing to configure — the help center stays off until you turn it on.
+
 ## 1.12.1 — 2026-12-12
 
 - Satisfaction-survey emails are no longer stuck behind bulk background jobs.

@@ -1,5 +1,5 @@
-import { Api, ApiError, storage, type Attachment, type ChatMessage, type MessagesResponse, type WidgetConfig } from './api';
-import { h, icon, linkify } from './dom';
+import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig } from './api';
+import { h, icon, linkify, sanitizedFragment } from './dom';
 import { isZh, strings } from './i18n';
 import { css } from './styles';
 
@@ -165,7 +165,14 @@ export class Widget {
     const composer = h('div', { class: 'c' }, clipBtn, fileIn, this.input, sendBtn);
     this.composerEl = composer;
 
-    this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, form, this.chips, composer);
+    this.helpEl = h('div', { class: 'hp' });
+    this.helpEl.hidden = true;
+    this.input.addEventListener('input', () => {
+      clearTimeout(this.helpT);
+      this.helpT = setTimeout(() => void this.suggest(this.input.value), 450);
+    });
+
+    this.panel = h('div', { class: 'p', role: 'dialog', 'aria-labelledby': 'ch-title' }, header, this.list, this.helpEl, form, this.chips, composer);
     this.panel.hidden = true;
     this.panel.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
@@ -187,15 +194,122 @@ export class Widget {
   private composerEl!: HTMLElement;
   private returnEl: HTMLElement | null = null;
 
-  /** Chat parts hidden while the return form is shown. */
+  /** Chat parts hidden while the return form or an article is shown. */
   private chatParts(): HTMLElement[] {
-    return [this.list, this.formEl, this.chips, this.composerEl];
+    return [this.list, this.helpEl, this.formEl, this.chips, this.composerEl];
+  }
+
+  // ---------------------------------------------------------------- self-service
+
+  private helpEl!: HTMLElement;
+  private helpT: ReturnType<typeof setTimeout> | undefined;
+  private helpQ = '';
+  private helpLoaded = false;
+  private articleEl: HTMLElement | null = null;
+  private helpShown = false;
+
+  private showHelp(show: boolean): void {
+    this.helpShown = show;
+    if (!this.returnEl && !this.articleEl) this.helpEl.hidden = !show;
+  }
+
+  /** Suggestions only before the visitor has a conversation: once chatting, people answer. */
+  private helpWanted(): boolean {
+    return !!this.cfg.articles && this.seen.size === 0 && this.pending.length === 0;
+  }
+
+  private threadLoaded = false;
+
+  private syncHelp(): void {
+    // A returning visitor may already have a chat: wait for the thread before suggesting.
+    if (this.api.token && !this.threadLoaded) return;
+    if (!this.helpWanted()) {
+      this.showHelp(false);
+      return;
+    }
+    if (!this.helpLoaded) {
+      this.helpLoaded = true;
+      void this.suggest('');
+    }
+  }
+
+  private async suggest(text: string): Promise<void> {
+    if (!this.helpWanted()) return;
+    const q = text.trim().slice(0, 300);
+    // Search once the visitor has written a few words; before that, the most read articles.
+    const query = q.length >= 4 ? q : '';
+    if (query === this.helpQ && this.helpEl.childElementCount) return;
+    this.helpQ = query;
+    try {
+      const r = await this.api.req<{ articles: HelpArticle[] }>('GET', '/articles' + (query ? `?q=${encodeURIComponent(query)}` : ''));
+      if (this.helpQ !== query || !this.helpWanted()) return;
+      this.renderHelp(r.articles || [], !!query);
+    } catch {
+      this.showHelp(false);
+    }
+  }
+
+  private renderHelp(articles: HelpArticle[], searched: boolean): void {
+    const t = this.t;
+    if (!articles.length && !searched) {
+      this.showHelp(false);
+      return;
+    }
+    const items = articles.map((a) => {
+      const b = h('button', { type: 'button' }, a.title, a.excerpt ? h('small', null, a.excerpt) : null);
+      b.onclick = () => void this.openArticle(a.id);
+      return h('li', null, b);
+    });
+    this.helpEl.replaceChildren(h('h3', null, searched ? t.helpSuggested : t.helpTitle), items.length ? h('ul', null, ...items) : h('p', { class: 'nt' }, t.helpNone));
+    this.showHelp(true);
+  }
+
+  private closeArticle(): void {
+    this.articleEl?.remove();
+    this.articleEl = null;
+    for (const el of this.chatParts()) el.hidden = false;
+    this.helpEl.hidden = !this.helpShown;
+  }
+
+  private async openArticle(id: string): Promise<void> {
+    const t = this.t;
+    let a: HelpArticleFull;
+    try {
+      a = await this.api.req<HelpArticleFull>('GET', `/articles/${encodeURIComponent(id)}`);
+    } catch {
+      return;
+    }
+    this.articleEl?.remove();
+    const back = h('button', { class: 'lk', type: 'button' }, `← ${t.back}`);
+    back.onclick = () => this.closeArticle();
+    const body = h('div', { class: 'bd2' });
+    body.append(sanitizedFragment(a.html));
+    const ask = h('div', { class: 'ask' });
+    const yes = h('button', { class: 'btn', type: 'button' }, t.solvedYes);
+    const no = h('button', { class: 'btn sec', type: 'button' }, t.solvedNo);
+    const vote = (helpful: boolean) => this.api.req('POST', `/articles/${encodeURIComponent(a.id)}/feedback`, { helpful }).catch(() => {});
+    yes.onclick = () => {
+      void vote(true);
+      ask.replaceChildren(h('p', { class: 'nt' }, t.solvedThanks));
+    };
+    no.onclick = () => {
+      void vote(false);
+      this.closeArticle();
+      this.input.focus();
+    };
+    ask.append(h('p', { class: 'nt' }, t.solved), h('div', { class: 'row' }, yes, no));
+    const full = a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', class: 'nt' }, t.fullArticle + ' ↗') : null;
+    this.articleEl = h('div', { class: 'ar' }, back, h('h3', null, a.title), body, full, ask);
+    for (const el of this.chatParts()) el.hidden = true;
+    this.composerEl.after(this.articleEl);
+    back.focus();
   }
 
   private closeReturn(): void {
     this.returnEl?.remove();
     this.returnEl = null;
     for (const el of this.chatParts()) el.hidden = false;
+    this.helpEl.hidden = !this.helpShown;
   }
 
   /** "Return or exchange" form: becomes a message in the chat; people approve returns. */
@@ -397,6 +511,7 @@ export class Widget {
     this.launcher.replaceChildren(icon(SVG_CLOSE));
     if (this.needEmail() && this.fields.hidden) this.showForm(true, this.t.emailFirst);
     this.markRead();
+    this.syncHelp();
     this.list.scrollTop = this.list.scrollHeight;
     setTimeout(() => this.input.focus(), 0);
     this.session().then(
@@ -531,6 +646,8 @@ export class Widget {
       const r = await this.authed(() => this.api.req<MessagesResponse>('GET', this.isOpen ? '/messages' : '/messages?seen=0', undefined, true));
       this.ingest(r.messages || []);
       this.renderRating(r.rating);
+      this.threadLoaded = true;
+      if (this.isOpen) this.syncHelp();
     } catch {
       /* next poll / stream will catch up */
     }
@@ -652,6 +769,7 @@ export class Widget {
     }
     if (this.isOpen) this.markRead();
     else if (added) this.updateBadge();
+    if (added) this.syncHelp();
   }
 
   // ---------------------------------------------------------------- sending
@@ -671,6 +789,8 @@ export class Widget {
     this.autosize();
     this.staged = [];
     this.chips.replaceChildren();
+    clearTimeout(this.helpT);
+    this.showHelp(false);
     void this.send(text, files);
   }
 

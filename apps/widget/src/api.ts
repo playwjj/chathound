@@ -6,7 +6,21 @@ export interface WidgetConfig {
   requireEmail: boolean;
   offlineMode: 'message' | 'hide';
   returnRequests?: boolean;
+  /** Published help articles exist and suggestions are on. */
+  articles?: boolean;
   online: boolean;
+}
+
+export interface HelpArticle {
+  id: string;
+  title: string;
+  excerpt: string;
+}
+
+export interface HelpArticleFull extends HelpArticle {
+  /** Server-rendered, escaped Markdown (re-filtered client-side before use). */
+  html: string;
+  url: string | null;
 }
 
 export interface ChatMessage {

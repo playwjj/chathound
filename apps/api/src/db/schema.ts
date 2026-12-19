@@ -193,6 +193,8 @@ export interface StoresTable {
   business_hours: string | null;
   auto_reply: string | null;
   ai_settings: string | null;
+  help_slug: Generated<string | null>;
+  help_center: Generated<string | null>;
   archived_at: Ts | null;
   created_at: Ts;
   updated_at: Ts;
@@ -226,6 +228,7 @@ export interface CustomersTable {
   timezone: string | null;
   tags: string | null;
   note: string | null;
+  custom_attributes: Generated<string | null>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -274,6 +277,7 @@ export interface ConversationsTable {
   resolved_at: Ts | null;
   sla_due_at: Generated<Ts | null>;
   sla_breached_at: Generated<Ts | null>;
+  custom_attributes: Generated<string | null>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -374,10 +378,38 @@ export interface KbArticlesTable {
   is_active: Bool;
   version: number;
   external_ref: string | null;
+  is_public: Generated<Bool>;
+  slug: Generated<string | null>;
+  category: Generated<string | null>;
   indexed_at: Ts | null;
   created_by: string | null;
   created_at: Ts;
   updated_at: Ts;
+}
+
+export interface AttributeDefinitionsTable {
+  id: string;
+  applies_to: string;
+  key: string;
+  label: string;
+  type: string;
+  options: string | null;
+  description: string | null;
+  position: Generated<number>;
+  created_at: Ts;
+  updated_at: Ts;
+}
+
+export interface HelpStatsTable {
+  store_id: string;
+  article_id: Generated<string>;
+  day: string;
+  source: string;
+  views: Generated<number>;
+  helpful: Generated<number>;
+  unhelpful: Generated<number>;
+  searches: Generated<number>;
+  deflections: Generated<number>;
 }
 
 export interface KbChunksTable {
@@ -504,6 +536,8 @@ export interface DB {
   order_snapshots: OrderSnapshotsTable;
   kb_articles: KbArticlesTable;
   kb_chunks: KbChunksTable;
+  help_stats: HelpStatsTable;
+  attribute_definitions: AttributeDefinitionsTable;
   ai_runs: AiRunsTable;
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;

@@ -9,7 +9,7 @@ const TYPES = ['text', 'number', 'date', 'list', 'checkbox', 'link'] as const;
 const rows = ref<any[]>([]);
 const target = ref<'conversation' | 'customer'>('conversation');
 const editing = ref<any>(null);
-const form = reactive({ label: '', key: '', type: 'text' as (typeof TYPES)[number], options: '', description: '' });
+const form = reactive({ label: '', key: '', type: 'text' as (typeof TYPES)[number], options: '', description: '', visitorEditable: false });
 const keyTouched = ref(false);
 
 async function load() {
@@ -25,7 +25,7 @@ function keyFrom(label: string) {
 function edit(row?: any) {
   editing.value = row ?? {};
   keyTouched.value = !!row;
-  Object.assign(form, { label: row?.label ?? '', key: row?.key ?? '', type: row?.type ?? 'text', options: (row?.options ?? []).join('\n'), description: row?.description ?? '' });
+  Object.assign(form, { label: row?.label ?? '', key: row?.key ?? '', type: row?.type ?? 'text', options: (row?.options ?? []).join('\n'), description: row?.description ?? '', visitorEditable: !!row?.visitorEditable });
 }
 function onLabel() {
   if (!keyTouched.value && !editing.value?.id) form.key = keyFrom(form.label);
@@ -34,9 +34,9 @@ async function save() {
   const options = form.options.split('\n').map((o) => o.trim()).filter(Boolean);
   try {
     if (editing.value.id) {
-      await api.patch(`/attributes/${editing.value.id}`, { label: form.label, description: form.description || null, ...(form.type === 'list' && { options }) });
+      await api.patch(`/attributes/${editing.value.id}`, { label: form.label, description: form.description || null, ...(target.value === 'customer' && { visitorEditable: form.visitorEditable }), ...(form.type === 'list' && { options }) });
     } else {
-      await api.post('/attributes', { appliesTo: target.value, key: form.key, label: form.label, type: form.type, description: form.description || undefined, ...(form.type === 'list' && { options }) });
+      await api.post('/attributes', { appliesTo: target.value, key: form.key, label: form.label, type: form.type, description: form.description || undefined, ...(target.value === 'customer' && form.visitorEditable && { visitorEditable: true }), ...(form.type === 'list' && { options }) });
     }
     editing.value = null;
     await load();
@@ -103,6 +103,10 @@ async function move(row: any, delta: number) {
         </el-form-item>
         <el-form-item v-if="form.type === 'list'" :label="t('Choices, one per line')"><el-input v-model="form.options" type="textarea" :rows="4" /></el-form-item>
         <el-form-item :label="t('Help text (optional)')"><el-input v-model="form.description" maxlength="500" /></el-form-item>
+        <el-form-item v-if="target === 'customer'">
+          <el-checkbox v-model="form.visitorEditable">{{ t('Visitors can fill it in') }}</el-checkbox>
+          <div class="small muted">{{ t('Shown in the chat\'s contact form and accepted from the store page. Visitors cannot change other attributes.') }}</div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="editing = null">{{ t('Cancel') }}</el-button>

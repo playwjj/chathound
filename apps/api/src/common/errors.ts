@@ -15,6 +15,12 @@ export class ApiError extends HttpException {
   }
 }
 
+/** Human message of any error (ApiError keeps it in its response body). */
+export function errorMessage(e: unknown): string {
+  if (e instanceof ApiError) return ((e.getResponse() as { error?: { message?: string } }).error?.message) ?? e.message;
+  return e instanceof Error ? e.message : String(e);
+}
+
 export const notFound = (what: string) =>
   new ApiError(HttpStatus.NOT_FOUND, 'not_found', `${what} not found`);
 export const conflict = (message: string, details?: unknown) =>

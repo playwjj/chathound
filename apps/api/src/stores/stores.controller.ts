@@ -115,6 +115,15 @@ export class ChannelsController {
   }
 
   /** Returns a new inbound secret once; the old one stops working. */
+  /** Widget: (re)generate the secret the store page signs visitor identities with. Returned once. */
+  @Post(':id/rotate-identity-secret')
+  @HttpCode(200)
+  @RequirePermissions('stores.manage')
+  async rotateIdentity(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.channel(actor, id);
+    return this.stores.rotateIdentitySecret(actor, id);
+  }
+
   @Post(':id/rotate-inbound-secret')
   @HttpCode(200)
   @RequirePermissions('stores.manage')

@@ -13,6 +13,8 @@ interface ChatHoundApi {
 declare global {
   interface Window {
     ChatHound?: ChatHoundApi;
+    /** Set by the store page before widget.js loads, e.g. { identity: { email, expires, identifierHash } }. */
+    ChatHoundSettings?: { identity?: Identity };
   }
 }
 
@@ -53,6 +55,8 @@ declare global {
       const w = new Widget(cfg, api, key);
       w.mount();
       widget = w;
+      const preset = window.ChatHoundSettings?.identity;
+      if (preset) w.identify(preset);
       for (const fn of queue) fn(w);
       queue = [];
     })

@@ -17,6 +17,11 @@ import * as m0014 from './migrations/0014_event_relay.js';
 import * as m0015 from './migrations/0015_list_indexes.js';
 import * as m0016 from './migrations/0016_help_center.js';
 import * as m0017 from './migrations/0017_custom_attributes.js';
+import * as m0018 from './migrations/0018_visitor_identity.js';
+import * as m0019 from './migrations/0019_attribute_index.js';
+import * as m0020 from './migrations/0020_help_search_misses.js';
+import * as m0021 from './migrations/0021_shipment_status.js';
+import * as m0022 from './migrations/0022_article_language.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -37,6 +42,11 @@ const migrations: Record<string, Migration> = {
   '0015_list_indexes': m0015,
   '0016_help_center': m0016,
   '0017_custom_attributes': m0017,
+  '0018_visitor_identity': m0018,
+  '0019_attribute_index': m0019,
+  '0020_help_search_misses': m0020,
+  '0021_shipment_status': m0021,
+  '0022_article_language': m0022,
 };
 
 class StaticProvider implements MigrationProvider {

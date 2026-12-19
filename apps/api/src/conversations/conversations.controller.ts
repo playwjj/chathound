@@ -8,6 +8,7 @@ import { can, CurrentActor, type Actor } from '../auth/actor.js';
 import { RequirePermissions } from '../auth/decorators.js';
 import { ApiError, invalid } from '../common/errors.js';
 import { PageQuery } from '../common/pagination.js';
+import { parseConditionParam } from '../attributes/conditions.js';
 import { AttachmentsService } from './attachments.service.js';
 import { ConversationsService, PRIORITIES, STATUSES, type ConversationStatus } from './conversations.service.js';
 import { MacrosService } from './macros.service.js';
@@ -28,6 +29,17 @@ class ListConversationsQuery extends PageQuery {
   @ApiPropertyOptional() @IsOptional() @Transform(({ value }) => value === 'true' || value === true) @IsBoolean() needsHuman?: boolean;
   @ApiPropertyOptional({ description: "'me' or a user id: conversations with a note mentioning them" }) @IsOptional() @IsString() mentioned?: string;
   @ApiPropertyOptional({ description: 'Search text, customer email, or #number' }) @IsOptional() @IsString() @MaxLength(200) q?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'Custom attribute filters, repeatable: <conversation|customer>.<key>:<eq|ne|set|unset|gt|lt>[:<value>], e.g. customer.plan:eq:gold',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (Array.isArray(value) ? value : [value]))
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @MaxLength(300, { each: true })
+  attr?: string[];
 }
 
 class CountsQuery {
@@ -85,7 +97,8 @@ export class ConversationsController {
   @Get()
   @RequirePermissions('inbox.read')
   list(@CurrentActor() actor: Actor, @Query() q: ListConversationsQuery) {
-    return this.conversations.list(actor, { ...q, ...this.access.scope(actor, q.storeId) });
+    const { attr, ...rest } = q;
+    return this.conversations.list(actor, { ...rest, attributes: (attr ?? []).map(parseConditionParam), ...this.access.scope(actor, q.storeId) });
   }
 
   @Get('tags')

@@ -17,6 +17,7 @@ const pick = <T>(a: T[], i: number) => a[i % a.length]!;
 
 const { createDatabase } = await import('../src/db/database.js');
 const { newId } = await import('../src/common/ids.js');
+const { indexRows } = await import('../src/attributes/conditions.js');
 const dbCfg = { host: process.env.DB_HOST!, port: Number(process.env.DB_PORT), user: process.env.DB_USER!, password: process.env.DB_PASSWORD!, database: process.env.DB_NAME! };
 
 async function seeded(): Promise<number> {
@@ -58,7 +59,7 @@ if (process.env.BENCH_RESEED === '1' || (await seeded()) !== N) {
       const s = stores[i % 2]!;
       const cust = newId();
       const at = new Date(start + Math.floor((i / N) * 365 * 86400_000));
-      customers.push({ id: cust, store_id: s.id, name: `Customer ${i}`, email: `c${i}@example.com`, phone: null, language: 'en', timezone: null, tags: null, note: null, created_at: at, updated_at: at });
+      customers.push({ id: cust, store_id: s.id, name: `Customer ${i}`, email: `c${i}@example.com`, phone: null, language: 'en', timezone: null, tags: null, note: null, custom_attributes: i % 4 === 0 ? JSON.stringify({ plan: pick(['gold', 'silver', 'bronze'], i), since: `2025-${String((i % 12) + 1).padStart(2, '0')}-01` }) : null, created_at: at, updated_at: at });
       const status = i > N - N / 10 ? pick(['open', 'open', 'pending', 'snoozed'], i) : 'resolved';
       const conv = newId();
       convs.push({
@@ -67,6 +68,7 @@ if (process.env.BENCH_RESEED === '1' || (await seeded()) !== N) {
         snoozed_until: status === 'snoozed' ? new Date(Date.now() + 86400_000) : null, language: 'en', intent: pick(['order_status', 'order_tracking', 'return_policy', 'sizing', 'general'], i),
         intent_confidence: 0.9, ai_tier: pick(['A', 'B', 'C'], i), needs_human: i % 11 === 0 ? 1 : 0, message_count: MSGS,
         last_message_at: new Date(at.getTime() + MSGS * 600_000), last_customer_message_at: at, customer_last_seen_at: null,
+        custom_attributes: i % 5 === 0 ? JSON.stringify({ refund_amount: (i % 400) + 1, warranty_no: `W-${i}` }) : null,
         first_response_at: new Date(at.getTime() + 600_000), resolved_at: status === 'resolved' ? new Date(at.getTime() + 7200_000) : null, created_at: at, updated_at: at,
       });
       for (let m = 0; m < MSGS; m++) {
@@ -84,6 +86,11 @@ if (process.env.BENCH_RESEED === '1' || (await seeded()) !== N) {
     await db.insertInto('conversations').values(convs as any).execute();
     await db.insertInto('messages').values(msgs).execute();
     if (tags.length) await db.insertInto('conversation_tags').values(tags).execute();
+    const index = [
+      ...customers.filter((c) => c.custom_attributes).flatMap((c) => indexRows('customer', c.id, JSON.parse(c.custom_attributes!))),
+      ...convs.filter((c: any) => c.custom_attributes).flatMap((c: any) => indexRows('conversation', c.id, JSON.parse(c.custom_attributes))),
+    ];
+    if (index.length) await db.insertInto('attribute_index').values(index).execute();
     if (off % 20000 === 0) process.stdout.write(`  ${off}/${N}\r`);
   }
   await sql`ANALYZE TABLE conversations, messages, customers, conversation_tags`.execute(db);
@@ -118,6 +125,10 @@ const cases: Array<[string, string]> = [
   ['report: AI quality 30d', `/v1/reports/ai-quality?storeId=${store}&from=${new Date(Date.now() - 30 * 86400_000).toISOString()}`],
   ['notifications count', '/v1/notifications/unread-count'],
   ['views', '/v1/views'],
+  ['attr: customer plan eq', `/v1/conversations?storeId=${store}&attr=customer.plan%3Aeq%3Agold`],
+  ['attr: conv amount gt', `/v1/conversations?storeId=${store}&attr=conversation.refund_amount%3Agt%3A300`],
+  ['attr: conv set + open', `/v1/conversations?storeId=${store}&status=open&attr=conversation.warranty_no%3Aset`],
+  ['attr: customer date lt', `/v1/conversations?storeId=${store}&attr=customer.since%3Alt%3A2025-03-01`],
 ];
 console.log(`\n${N} conversations, ${N * MSGS} messages. Median of 5 (ms):`);
 for (const [name, path] of cases) {

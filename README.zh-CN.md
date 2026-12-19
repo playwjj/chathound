@@ -47,9 +47,9 @@
 
 - **统一收件箱** — 邮件（IMAP 轮询或入站 webhook）+ 网站 widget、指派、团队、标签、可 @ 的内部备注、快捷回复、批量操作、全文搜索
 - **客服控制台** — 自定义视图、⌘K 命令面板、站内通知中心、键盘快捷键、快速上手清单、在线状态与自动分配
-- **顾客侧边栏** — 资料、订单、物流链接（店铺只给单号时自动识别承运商）、自定义属性、历史会话；widget 内查订单、提交退换货申请
+- **顾客侧边栏** — 资料、订单、物流链接（店铺只给单号时自动识别承运商）和实时物流状态（17TRACK / AfterShip，自带 key）、自定义属性、历史会话；widget 内查订单、签名验证访客身份、提交退换货申请
 - **店铺连接** — Shopify / WooCommerce 订单同步（只读快照）、CatalogHound 商品目录
-- **知识库与帮助中心** — 政策、FAQ、商品目录 + RAG 检索（向量不可用时关键词兜底）；文章可发布到公开帮助中心 `/help/<地址>`，widget 在发起对话前先推荐，统计浏览、投票与免去的对话
+- **知识库与帮助中心** — 政策、FAQ、商品目录 + RAG 检索（向量不可用时关键词兜底）；文章可发布到公开帮助中心 `/help/<地址>`，widget 在发起对话前先推荐（按语言），统计浏览、投票、免去的对话与无结果搜索，并可用 AI 为其起草文章
 - **AI** — 意图分类、三档回复与草稿、改写/翻译/摘要、用量与成本仪表盘及预算
 - **运营** — 自动化规则（含按订单金额分流）、营业时间、SLA 与超时自动升级、CSAT 满意度调查、团队与 AI 报表
 - **历史导入** — MBOX、通用 CSV/JSON，以及 Help Scout / Gorgias 导出：自动识别其报表与分析 CSV 列名，API JSON（Help Scout threads、Gorgias messages，含内部备注）可导入完整对话历史。注意两家 UI 导出的 CSV 不含消息正文（Gorgias 分析导出含公开消息文本）；导出文件不含附件本体，文件名会记在消息里。导入不触发 AI/自动化/邮件，重复导入自动跳过已有消息
@@ -97,10 +97,11 @@ docker compose up -d
 - **Shopify** — 自定义应用 access token，或 Client ID + Client secret 自动换取续期。需要 `read_orders`；缺 `read_customers` 时订单仍同步（按邮箱匹配顾客）并显示黄色警告。
 - **WooCommerce** — REST API 的 consumer key/secret。
 - **CatalogHound** — 最小权限 API 令牌；商品进入知识库，顾客问库存/到货时 AI 通过 CatalogHound **实时查库存与预计到货**（带引用、不猜测；未连接时诚实降级）。
+- **物流状态**（可选）— 你自己的 17TRACK 或 AfterShip API key。只发送运单号和承运商名称；结果缓存一小时，用于侧栏和 AI 的订单回答。
 
 ### 帮助中心
 
-设置 → 帮助中心：选一个地址（`/help/<地址>`）并开启，再在知识库文章上勾选 **发布到帮助中心**。页面是服务端渲染的纯 HTML（可搜索、可被搜索引擎收录、无脚本）；widget 会推荐同样的文章。想放在店铺自己的域名下，把 `/help/` 反向代理到 ChatHound 即可，也可以直接链接。
+设置 → 帮助中心：选一个地址（`/help/<地址>`）并开启，再在知识库文章上勾选 **发布到帮助中心**。页面是服务端渲染的纯 HTML（可搜索、无脚本，带 `sitemap.xml`、canonical 链接和 Article 结构化数据）；widget 会推荐同样的文章。给文章设置语言即出现语言切换。想放在店铺自己的域名下，把 `/help/` 反向代理到 ChatHound 即可，也可以直接链接。
 
 ### 网站 widget
 
@@ -111,6 +112,8 @@ docker compose up -d
 ```
 
 渠道页有一键安装页签：**Shopify**（Custom liquid / 应用嵌入代码段，无需装应用）和 **WooCommerce**（单文件插件在 [`integrations/woocommerce/`](integrations/woocommerce/)——上传、启用，在 设置 → ChatHound 粘贴 ChatHound 地址与渠道 key）。
+
+**已验证访客**：在渠道的「身份验证」页签生成密钥。店铺页面对已登录顾客签名：`identifierHash = HMAC-SHA256(密钥, "<小写邮箱>:<过期时间>")`，在代码片段之前设置 `window.ChatHoundSettings = { identity: { email, expires, identifierHash } }`（页签里有现成的 Shopify Liquid 版本；WooCommerce 插件粘贴密钥后自动完成）。签名正确的访客视为已验证顾客，其他情况一律是未验证声明。
 
 ## 升级与备份
 

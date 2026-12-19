@@ -29,6 +29,7 @@ export function articleView(a: Selectable<KbArticlesTable>) {
     isPublic: a.is_public === 1,
     slug: a.slug,
     category: a.category,
+    language: a.language ?? null,
     indexedAt: a.indexed_at,
     createdAt: a.created_at,
     updatedAt: a.updated_at,
@@ -43,6 +44,14 @@ export interface KbHit {
   source: KbSource;
   content: string;
   score: number;
+}
+
+/** An article language tag ("en", "zh-cn"), lowercased; empty means any language. */
+export function articleLanguage(raw: string | null | undefined): string | null {
+  const v = (raw ?? '').trim().toLowerCase();
+  if (!v) return null;
+  if (!/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(v)) throw invalid('Language: a code like en, de or zh-CN');
+  return v;
 }
 
 /** URL slug from a title: ASCII words, else a short id-based fallback (CJK titles). */
@@ -170,7 +179,7 @@ export class KnowledgeService {
 
   async create(
     actor: Actor,
-    dto: { storeId: string; title: string; body: string; source?: KbSource; isActive?: boolean; externalRef?: string | null; isPublic?: boolean; slug?: string | null; category?: string | null },
+    dto: { storeId: string; title: string; body: string; source?: KbSource; isActive?: boolean; externalRef?: string | null; isPublic?: boolean; slug?: string | null; category?: string | null; language?: string | null },
   ) {
     const store = await this.db.selectFrom('stores').select('id').where('id', '=', dto.storeId).executeTakeFirst();
     if (!store) throw notFound('Store');
@@ -193,6 +202,7 @@ export class KnowledgeService {
         is_public: dto.isPublic ? 1 : 0,
         slug,
         category: dto.category?.trim() || null,
+        language: articleLanguage(dto.language),
         indexed_at: null,
         created_by: actor.userId,
         created_at: now,
@@ -205,7 +215,7 @@ export class KnowledgeService {
     return this.get(id);
   }
 
-  async update(actor: Actor, id: string, dto: { title?: string; body?: string; isActive?: boolean; isPublic?: boolean; slug?: string | null; category?: string | null }) {
+  async update(actor: Actor, id: string, dto: { title?: string; body?: string; isActive?: boolean; isPublic?: boolean; slug?: string | null; category?: string | null; language?: string | null }) {
     const a = await this.row(id);
     if (dto.isPublic && a.source !== 'manual') throw invalid('Only written articles can be published to the help center');
     // Publishing gives the article a stable address; an explicit slug replaces it.
@@ -222,6 +232,7 @@ export class KnowledgeService {
         ...(dto.isPublic !== undefined && { is_public: dto.isPublic ? 1 : 0 }),
         ...(slug !== undefined && { slug }),
         ...(dto.category !== undefined && { category: dto.category?.trim() || null }),
+        ...(dto.language !== undefined && { language: articleLanguage(dto.language) }),
         ...(contentChanged && { version: a.version + 1, indexed_at: null }),
         updated_at: new Date(),
       })

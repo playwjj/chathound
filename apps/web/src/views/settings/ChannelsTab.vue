@@ -125,6 +125,33 @@ function widgetParts(c: any) {
   const key = /data-channel="([^"]+)"/.exec(c.snippet ?? '')?.[1] ?? c.publicKey ?? '';
   return { src, key, base: src.replace(/\/widget\/widget\.js$/, '') };
 }
+/** Identity verification: the secret is shown once; the snippet signs the logged-in Shopify customer server-side. */
+const identityShown = ref<Record<string, string>>({});
+async function rotateIdentity(c: any) {
+  if (c.secrets?.identitySecret) {
+    const ok = await ElMessageBox.confirm(t('Generate a new identity secret? The old one stops working at once; update your store theme or plugin right after.'), { type: 'warning' }).catch(() => false);
+    if (!ok) return;
+  }
+  try {
+    const r = await api.post<{ identitySecret: string }>(`/channels/${c.id}/rotate-identity-secret`);
+    identityShown.value = { ...identityShown.value, [c.id]: r.identitySecret };
+    await load();
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
+function shopifyIdentity(c: any) {
+  const secret = identityShown.value[c.id] ?? '<IDENTITY SECRET>';
+  return [
+    '{% if customer %}',
+    "{% assign ch_expires = 'now' | date: '%s' | plus: 43200 %}",
+    '{% assign ch_email = customer.email | downcase | strip %}',
+    `{% capture ch_payload %}{{ ch_email }}:{{ ch_expires }}{% endcapture %}`,
+    `<script>window.ChatHoundSettings = { identity: { email: {{ ch_email | json }}, name: {{ customer.name | json }}, expires: {{ ch_expires }}, identifierHash: "{{ ch_payload | hmac_sha256: '${secret}' }}" } };<${'/'}script>`,
+    '{% endif %}',
+    c.snippet,
+  ].join('\n');
+}
 function copy(text: string) {
   void navigator.clipboard.writeText(text).then(() => ElMessage.success(t('Copied')));
 }
@@ -171,6 +198,21 @@ function copy(text: string) {
             </ol>
             <div class="row"><code class="code grow">{{ c.snippet }}</code><el-button size="small" text @click="copy(c.snippet)">{{ t('Copy') }}</el-button></div>
             <div class="small muted">{{ t('Save and publish the theme; the chat bubble appears on every page. No Shopify app install needed.') }}</div>
+          </el-tab-pane>
+          <el-tab-pane :label="t('Identity verification')" name="identity">
+            <p class="small">{{ t('Signed in on your store? The store signs the customer\'s email so the chat knows it is really them, and the assistant can answer order questions. Without it, an email typed in the chat is only a claim.') }}</p>
+            <div class="row">
+              <el-tag v-if="c.secrets?.identitySecret" type="success" size="small">{{ t('On') }}</el-tag>
+              <el-tag v-else type="info" size="small">{{ t('Off') }}</el-tag>
+              <el-button size="small" @click="rotateIdentity(c)">{{ c.secrets?.identitySecret ? t('New identity secret') : t('Turn on (generate secret)') }}</el-button>
+            </div>
+            <el-alert v-if="identityShown[c.id]" type="success" :closable="false" style="margin: 8px 0">
+              <template #title>{{ t('Identity secret (shown once, copy it now):') }} <code>{{ identityShown[c.id] }}</code> <el-button size="small" text @click="copy(identityShown[c.id]!)">{{ t('Copy') }}</el-button></template>
+            </el-alert>
+            <div class="small" style="margin-top: 8px"><b>Shopify</b> · {{ t('Use this instead of the plain snippet (Liquid runs on Shopify\'s servers; the secret never reaches the browser):') }}</div>
+            <div class="row"><pre class="code grow">{{ shopifyIdentity(c) }}</pre><el-button size="small" text @click="copy(shopifyIdentity(c))">{{ t('Copy') }}</el-button></div>
+            <div class="small"><b>WooCommerce</b> · {{ t('Paste the secret into Settings → ChatHound → Identity secret (plugin 1.1 or later).') }}</div>
+            <div class="small muted">{{ t('Other platforms: sign "<lowercased email>:<expires>" with HMAC-SHA256 on your server and set window.ChatHoundSettings = { identity: { email, expires, identifierHash } } before the snippet. Signatures may be valid for up to 31 days.') }}</div>
           </el-tab-pane>
           <el-tab-pane label="WooCommerce" name="woo">
             <ol class="small steps">
@@ -268,6 +310,7 @@ function copy(text: string) {
 </template>
 
 <style scoped>
+pre.code { white-space: pre-wrap; word-break: break-all; margin: 4px 0; }
 .ch { margin-bottom: 12px; }
 .code { display: block; background: var(--ch-surface-2); padding: 6px 8px; border-radius: 6px; font-family: ui-monospace, Menlo, monospace; font-size: 12px; overflow-x: auto; white-space: nowrap; }
 h4 { margin: 8px 0; }

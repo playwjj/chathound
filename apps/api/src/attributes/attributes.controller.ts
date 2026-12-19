@@ -1,6 +1,6 @@
 import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiProperty, ApiPropertyOptional, ApiTags } from '@nestjs/swagger';
-import { ArrayMaxSize, IsArray, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsObject, IsOptional, IsString, MaxLength, Min, MinLength } from 'class-validator';
 import { AccessService } from '../auth/access.service.js';
 import { CurrentActor, type Actor } from '../auth/actor.js';
 import { RequirePermissions } from '../auth/decorators.js';
@@ -16,12 +16,14 @@ class CreateDto {
   @ApiProperty({ enum: ATTRIBUTE_TYPES }) @IsIn(ATTRIBUTE_TYPES) type: AttributeType;
   @ApiPropertyOptional({ type: [String], description: 'Choices, for type list' }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) options?: string[];
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(500) description?: string;
+  @ApiPropertyOptional({ description: 'Customer attributes only: visitors may fill it in (pre-chat form, widget identify)' }) @IsOptional() @IsBoolean() visitorEditable?: boolean;
 }
 class UpdateDto {
   @ApiPropertyOptional() @IsOptional() @IsString() @MinLength(1) @MaxLength(120) label?: string;
   @ApiPropertyOptional({ type: [String] }) @IsOptional() @IsArray() @ArrayMaxSize(100) @IsString({ each: true }) options?: string[];
   @ApiPropertyOptional({ nullable: true }) @IsOptional() @IsString() @MaxLength(500) description?: string | null;
   @ApiPropertyOptional() @IsOptional() @IsInt() @Min(0) position?: number;
+  @ApiPropertyOptional() @IsOptional() @IsBoolean() visitorEditable?: boolean;
 }
 class ValuesDto {
   @ApiProperty({ description: 'Attribute key → value; null clears a value. Other attributes keep their values.', example: { plan: 'gold', vip_since: '2025-03-01' } })

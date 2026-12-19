@@ -46,5 +46,5 @@ test('bell shows a mention and opening it clears it; filters save as a view', as
   await page.getByRole('button', { name: 'Save as view' }).click();
   await page.locator('.el-message-box input').fill('Late ones');
   await page.locator('.el-message-box').getByRole('button', { name: 'OK' }).click();
-  await expect(page.locator('.folders .view')).toContainText('Late ones');
+  await expect(page.locator('.folders .view', { hasText: 'Late ones' }).first()).toBeVisible();
 });

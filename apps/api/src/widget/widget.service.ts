@@ -12,6 +12,20 @@ import { DEFAULT_WIDGET_SETTINGS, type WidgetChannelSettings } from '../stores/s
 import { isOpen, type BusinessHours } from '../stores/business-hours.js';
 import { CsatService } from '../csat/csat.service.js';
 import { AttachmentsService } from '../conversations/attachments.service.js';
+import { StoresService } from '../stores/stores.service.js';
+import { AttributesService } from '../attributes/attributes.service.js';
+import { AuditService } from '../audit/audit.service.js';
+import { checkIdentity } from './identity.js';
+
+export interface IdentifyInput {
+  name?: string;
+  email?: string;
+  /** Signed identity from the store page (see identity.ts). */
+  identifierHash?: string;
+  expires?: number;
+  /** Customer attributes marked visitor-editable. */
+  customAttributes?: Record<string, unknown>;
+}
 
 /** What visitors may upload: photos (damaged item, wrong size label) and PDFs (receipts). */
 export const VISITOR_FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic|heif)|application\/pdf)$/;
@@ -31,6 +45,8 @@ export interface Visitor {
   channel: ChannelRow;
   settings: WidgetChannelSettings;
   customerId: string;
+  /** The customer_identities row of this visitor token (this browser only). */
+  identityId?: string;
 }
 
 /**
@@ -47,6 +63,9 @@ export class WidgetService {
     private readonly limiter: RateLimiter,
     private readonly csat: CsatService,
     private readonly attachments: AttachmentsService,
+    private readonly stores: StoresService,
+    private readonly attributes: AttributesService,
+    private readonly audit: AuditService,
   ) {}
 
   async channel(publicKey: string, origin: string | undefined) {
@@ -65,8 +84,14 @@ export class WidgetService {
     const published =
       settings.articleSuggestions !== false &&
       !!(await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', channel.store_id).where('is_public', '=', 1).where('is_active', '=', 1).limit(1).executeTakeFirst());
+    // Customer attributes the store lets visitors fill in: extra fields in the contact form.
+    const contactFields = (await this.attributes.list('customer'))
+      .filter((d) => d.visitorEditable)
+      .slice(0, 6)
+      .map((d) => ({ key: d.key, label: d.label, type: d.type, options: d.options, description: d.description }));
     return {
       storeName: store.name,
+      contactFields,
       color: settings.color,
       position: settings.position,
       greeting: settings.greeting,
@@ -95,7 +120,7 @@ export class WidgetService {
     if (!token?.startsWith('wv_')) return null;
     return this.db
       .selectFrom('customer_identities')
-      .select('customer_id')
+      .select(['id', 'customer_id'])
       .where('store_id', '=', channel.store_id)
       .where('kind', '=', 'widget')
       .where('value', '=', sha256(token))
@@ -106,7 +131,7 @@ export class WidgetService {
     const { channel, settings } = await this.channel(publicKey, origin);
     const ident = token ? await this.visitorByToken(channel, token) : null;
     if (!ident) throw new ApiError(HttpStatus.UNAUTHORIZED, 'unauthorized', 'Unknown visitor; start a new session');
-    return { channel, settings, customerId: ident.customer_id };
+    return { channel, settings, customerId: ident.customer_id, identityId: ident.id };
   }
 
   /** The visitor's current conversation on this channel (latest that is not resolved). */
@@ -253,9 +278,65 @@ export class WidgetService {
     return this.csat.answerFromWidget(conv.id, dto);
   }
 
-  async identify(v: Visitor, dto: { name?: string; email?: string }) {
-    await this.customers.recordClaim(v.customerId, dto);
-    return { ok: true };
+  /**
+   * The visitor says who they are. With a valid signature from the store page
+   * (the shop vouches for its logged-in customer), the visitor becomes that
+   * verified customer: order questions work in the chat. Without one, or when
+   * the signature is wrong or expired, the email is only an unverified claim.
+   */
+  async identify(v: Visitor, ip: string | null, dto: IdentifyInput) {
+    let customerId = v.customerId;
+    let verified = false;
+    if (dto.identifierHash !== undefined) {
+      if (!dto.email || dto.expires === undefined) throw invalid('A signed identity needs email, expires and identifierHash');
+      const secret = this.stores.identitySecret(v.channel);
+      if (!secret) throw invalid('Identity verification is not set up for this widget');
+      const result = checkIdentity(secret, dto.email, dto.expires, dto.identifierHash);
+      // Bounded failures per address (successes are not limited): signatures cannot be brute-forced.
+      if (result !== 'ok') await this.limiter.enforce(`widget-identity-fail:${ip}`, 30, 3600_000, 'identity checks');
+      if (result === 'ok') {
+        customerId = await this.adoptVerified(v, dto.email, dto.name);
+        verified = true;
+      } else {
+        await this.audit.record(
+          { kind: 'system', id: 'widget', name: 'widget', userId: null, permissions: [], ip },
+          { action: 'widget.identity_rejected', entityType: 'channel', entityId: v.channel.id, changes: { reason: result } },
+        );
+      }
+    }
+    if (!verified) await this.customers.recordClaim(v.customerId, { name: dto.name, email: dto.email });
+    if (dto.customAttributes && Object.keys(dto.customAttributes).length) await this.attributes.setFromVisitor(customerId, dto.customAttributes);
+    return { ok: true, verified };
+  }
+
+  /**
+   * Point this visitor at the verified customer for the email. An anonymous
+   * visitor's chats move along (same person, vouched for by the store); a
+   * visitor already bound to another verified customer (shared device, a
+   * different shopper logged in) keeps those chats where they are.
+   */
+  private async adoptVerified(v: Visitor, email: string, name?: string) {
+    const target = await this.customers.findOrCreateByEmail(v.channel.store_id, email, name ?? null);
+    if (target.id === v.customerId) return target.id;
+    const current = await this.db.selectFrom('customers').select(['id', 'email']).where('id', '=', v.customerId).executeTakeFirstOrThrow();
+    const anonymous = !current.email;
+    await this.db.transaction().execute(async (trx) => {
+      // Only this browser's token moves: the previous customer's other devices stay theirs.
+      if (!v.identityId) throw invalid('Unknown visitor; start a new session');
+      await trx.updateTable('customer_identities').set({ customer_id: target.id }).where('id', '=', v.identityId).where('kind', '=', 'widget').execute();
+      if (anonymous) {
+        await trx.updateTable('conversations').set({ customer_id: target.id }).where('customer_id', '=', v.customerId).where('channel_id', '=', v.channel.id).execute();
+        await trx.deleteFrom('customer_identities').where('customer_id', '=', v.customerId).where('kind', '=', 'email_claim').execute();
+        const left = await trx.selectFrom('conversations').select('id').where('customer_id', '=', v.customerId).limit(1).executeTakeFirst();
+        const ids = await trx.selectFrom('customer_identities').select('id').where('customer_id', '=', v.customerId).limit(1).executeTakeFirst();
+        if (!left && !ids) await trx.deleteFrom('customers').where('id', '=', v.customerId).execute();
+      }
+    });
+    await this.audit.record(
+      { kind: 'system', id: 'widget', name: 'widget', userId: null, permissions: [], ip: null },
+      { action: 'widget.identity_verified', entityType: 'customer', entityId: target.id, changes: { channelId: v.channel.id, fromVisitor: v.customerId, movedChats: anonymous } },
+    );
+    return target.id;
   }
 
   async markSeen(v: Visitor) {

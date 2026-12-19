@@ -107,6 +107,7 @@ export class PrivacyService {
       await trx.deleteFrom('csat_surveys').where('customer_id', '=', id).execute();
       await trx.deleteFrom('external_mappings').where('entity_type', '=', 'customer').where('local_id', '=', id).execute();
       await trx.deleteFrom('customer_identities').where('customer_id', '=', id).execute();
+      await trx.deleteFrom('attribute_index').where('target', '=', 'customer').where('record_id', '=', id).execute();
       await trx.deleteFrom('customers').where('id', '=', id).execute();
       // Audit keeps the fact that something happened, not the personal data it carried.
       const entries = await trx.selectFrom('audit_logs').select(['id', 'changes']).where((eb) => eb.or([eb('entity_id', '=', id), ...(convIds.length ? [eb('entity_id', 'in', convIds)] : [])])).execute();

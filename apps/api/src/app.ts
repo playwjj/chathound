@@ -156,7 +156,7 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
     app.use('/widget', express.static(widgetDir, { maxAge: '10m', setHeaders: staticHeaders }));
   }
   // Public help center (server-rendered, no console needed).
-  app.use('/help', helpCenterRouter(app.get(HelpCenterService), app.get(RateLimiter)));
+  app.use('/help', helpCenterRouter(app.get(HelpCenterService), app.get(RateLimiter), cfg.publicUrl));
   // Agent console SPA.
   const webDir = resolve(cfg.webDir);
   if (existsSync(resolve(webDir, 'index.html'))) {

@@ -195,6 +195,7 @@ export interface StoresTable {
   ai_settings: string | null;
   help_slug: Generated<string | null>;
   help_center: Generated<string | null>;
+  shipment_tracking: Generated<string | null>;
   archived_at: Ts | null;
   created_at: Ts;
   updated_at: Ts;
@@ -381,6 +382,7 @@ export interface KbArticlesTable {
   is_public: Generated<Bool>;
   slug: Generated<string | null>;
   category: Generated<string | null>;
+  language: Generated<string | null>;
   indexed_at: Ts | null;
   created_by: string | null;
   created_at: Ts;
@@ -396,8 +398,33 @@ export interface AttributeDefinitionsTable {
   options: string | null;
   description: string | null;
   position: Generated<number>;
+  visitor_editable: Generated<number>;
   created_at: Ts;
   updated_at: Ts;
+}
+
+export interface AttributeIndexTable {
+  target: string;
+  record_id: string;
+  key: string;
+  value_text: string | null;
+  value_num: number | null;
+}
+
+export interface ShipmentStatusTable {
+  store_id: string;
+  tracking_number: string;
+  provider: string;
+  data: string | null;
+  error: string | null;
+  fetched_at: Ts;
+}
+
+export interface HelpSearchMissesTable {
+  store_id: string;
+  day: string;
+  term: string;
+  searches: Generated<number>;
 }
 
 export interface HelpStatsTable {
@@ -537,7 +564,10 @@ export interface DB {
   kb_articles: KbArticlesTable;
   kb_chunks: KbChunksTable;
   help_stats: HelpStatsTable;
+  help_search_misses: HelpSearchMissesTable;
+  shipment_status: ShipmentStatusTable;
   attribute_definitions: AttributeDefinitionsTable;
+  attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;

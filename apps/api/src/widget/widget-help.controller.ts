@@ -6,12 +6,13 @@ import { clientIp } from '../auth/actor.js';
 import { Public } from '../auth/decorators.js';
 import { notFound } from '../common/errors.js';
 import { RateLimiter } from '../common/rate-limiter.js';
-import { HelpCenterService } from '../help/help.service.js';
+import { HelpCenterService, normLang } from '../help/help.service.js';
 import { renderMarkdown } from '../help/markdown.js';
 import { WidgetService } from './widget.service.js';
 
 class ArticlesQuery {
   @ApiPropertyOptional({ description: 'Search text; empty returns the most read articles' }) @IsOptional() @IsString() @MaxLength(300) q?: string;
+  @ApiPropertyOptional({ description: 'Visitor language (en, de-AT): articles in it first' }) @IsOptional() @IsString() @MaxLength(16) lang?: string;
 }
 class FeedbackDto {
   @ApiProperty({ description: 'true: "this answered my question" (counts as a chat avoided)' }) @IsBoolean() helpful: boolean;
@@ -38,9 +39,10 @@ export class WidgetHelpController {
   async list(@Param('key') key: string, @Query() q: ArticlesQuery, @Req() req: Request, @Headers('origin') origin?: string) {
     const storeId = await this.store(key, origin);
     const text = q.q?.trim() ?? '';
-    if (!text) return { articles: await this.help.popular(storeId, 5), query: '' };
+    const lang = normLang(q.lang);
+    if (!text) return { articles: await this.help.popular(storeId, 5, lang), query: '' };
     await this.limiter.enforce(`widget-articles:${clientIp(req)}`, 60, 60_000, 'searches');
-    const articles = await this.help.search(storeId, text, 5);
+    const articles = await this.help.search(storeId, text, 5, lang);
     await this.help.count(storeId, null, 'widget', 'searches');
     return { articles, query: text };
   }

@@ -1,4 +1,4 @@
-import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig } from './api';
+import { Api, ApiError, storage, type Attachment, type ChatMessage, type HelpArticle, type HelpArticleFull, type MessagesResponse, type WidgetConfig, type ContactField } from './api';
 import { h, icon, linkify, sanitizedFragment } from './dom';
 import { isZh, strings } from './i18n';
 import { css } from './styles';
@@ -19,6 +19,11 @@ const SSE_RETRY = 60_000;
 export interface Identity {
   name?: string;
   email?: string;
+  /** Signed by the store page: HMAC-SHA256 of "<lowercased email>:<expires>" with the channel's identity secret. */
+  identifierHash?: string;
+  expires?: number;
+  /** Customer attributes the store marked visitor-editable. */
+  customAttributes?: Record<string, string | number | boolean>;
 }
 
 interface Pending {
@@ -65,6 +70,7 @@ export class Widget {
   private note!: HTMLElement;
   private nameIn!: HTMLInputElement;
   private emailIn!: HTMLInputElement;
+  private extraIn: Array<{ el: HTMLElement; read: () => string | number | boolean | undefined }> = [];
 
   constructor(
     private readonly cfg: WidgetConfig,
@@ -128,7 +134,8 @@ export class Widget {
     this.emailIn = h('input', { type: 'email', autocomplete: 'email', maxlength: '200', placeholder: t.email, 'aria-label': t.email, required: '' });
     this.nameIn.value = this.identity.name || '';
     this.emailIn.value = this.identity.email || '';
-    this.fields = h('form', { class: 'fs', id: 'ch-f', novalidate: '' }, this.note, this.nameIn, this.emailIn, h('button', { class: 'btn', type: 'submit' }, t.save));
+    this.extraIn = (cfg.contactFields ?? []).map((f) => this.fieldInput(f));
+    this.fields = h('form', { class: 'fs', id: 'ch-f', novalidate: '' }, this.note, this.nameIn, this.emailIn, ...this.extraIn.map((x) => x.el), h('button', { class: 'btn', type: 'submit' }, t.save));
     this.fields.onsubmit = (e) => {
       e.preventDefault();
       this.saveForm();
@@ -241,7 +248,8 @@ export class Widget {
     if (query === this.helpQ && this.helpEl.childElementCount) return;
     this.helpQ = query;
     try {
-      const r = await this.api.req<{ articles: HelpArticle[] }>('GET', '/articles' + (query ? `?q=${encodeURIComponent(query)}` : ''));
+      const params = new URLSearchParams({ ...(query && { q: query }), ...(navigator.language && { lang: navigator.language }) }).toString();
+      const r = await this.api.req<{ articles: HelpArticle[] }>('GET', '/articles' + (params ? `?${params}` : ''));
       if (this.helpQ !== query || !this.helpWanted()) return;
       this.renderHelp(r.articles || [], !!query);
     } catch {
@@ -283,7 +291,8 @@ export class Widget {
     const back = h('button', { class: 'lk', type: 'button' }, `← ${t.back}`);
     back.onclick = () => this.closeArticle();
     const body = h('div', { class: 'bd2' });
-    body.append(sanitizedFragment(a.html));
+    // Relative links in the article point into the help center (served by the same ChatHound).
+    body.append(sanitizedFragment(a.html, a.url ?? `${new URL(this.api.base).origin}/`));
     const ask = h('div', { class: 'ask' });
     const yes = h('button', { class: 'btn', type: 'button' }, t.solvedYes);
     const no = h('button', { class: 'btn sec', type: 'button' }, t.solvedNo);
@@ -487,6 +496,38 @@ export class Widget {
     this.toggle.textContent = e ? `${this.t.editEmail} ${e}` : this.t.leaveEmail;
   }
 
+  /** An input for a store-defined contact field (customer attribute marked visitor-editable). */
+  private fieldInput(f: ContactField): { el: HTMLElement; read: () => string | number | boolean | undefined } {
+    const current = this.identity.customAttributes?.[f.key];
+    const label = f.label.slice(0, 80);
+    if (f.type === 'checkbox') {
+      const box = h('input', { type: 'checkbox' }) as HTMLInputElement;
+      box.checked = current === true;
+      return { el: h('label', { class: 'cb' }, box, label), read: () => box.checked };
+    }
+    if (f.type === 'list') {
+      const sel = h('select', { 'aria-label': label }, h('option', { value: '' }, label), ...f.options.map((o) => h('option', { value: o }, o))) as HTMLSelectElement;
+      sel.value = typeof current === 'string' ? current : '';
+      return { el: sel, read: () => sel.value || undefined };
+    }
+    const input = h('input', {
+      type: f.type === 'number' ? 'number' : f.type === 'date' ? 'date' : f.type === 'link' ? 'url' : 'text',
+      maxlength: '200',
+      placeholder: label,
+      'aria-label': label,
+      ...(f.description ? { title: f.description.slice(0, 200) } : {}),
+    }) as HTMLInputElement;
+    if (current !== undefined && current !== null) input.value = String(current);
+    return {
+      el: input,
+      read: () => {
+        const v = input.value.trim();
+        if (!v) return undefined;
+        return f.type === 'number' && Number.isFinite(Number(v)) ? Number(v) : v;
+      },
+    };
+  }
+
   private showForm(show: boolean, note = '', isError = false): void {
     this.fields.hidden = !show;
     this.toggle.setAttribute('aria-expanded', String(show));
@@ -558,7 +599,19 @@ export class Widget {
   identify(p: Identity): void {
     const next: Identity = { ...this.identity };
     if (p && typeof p.name === 'string' && p.name.trim()) next.name = p.name.trim().slice(0, 120);
-    if (p && typeof p.email === 'string' && EMAIL_RE.test(p.email.trim())) next.email = p.email.trim();
+    if (p && typeof p.email === 'string' && EMAIL_RE.test(p.email.trim())) {
+      // A different address than the one the store signed: the signature no longer applies.
+      if (next.email && next.email.toLowerCase() !== p.email.trim().toLowerCase()) {
+        delete next.identifierHash;
+        delete next.expires;
+      }
+      next.email = p.email.trim();
+    }
+    if (p && typeof p.identifierHash === 'string' && typeof p.expires === 'number' && next.email) {
+      next.identifierHash = p.identifierHash;
+      next.expires = p.expires;
+    }
+    if (p && p.customAttributes && typeof p.customAttributes === 'object') next.customAttributes = { ...next.customAttributes, ...p.customAttributes };
     this.identity = next;
     storage.set(this.k('id'), JSON.stringify(next));
     this.nameIn.value = next.name || '';
@@ -569,9 +622,16 @@ export class Widget {
   }
 
   private pushIdentity(): void {
-    const { name, email } = this.identity;
-    if (!name && !email) return;
-    this.authed(() => this.api.req('POST', '/identify', { name, email }, true)).catch(() => {});
+    const { name, email, identifierHash, expires, customAttributes } = this.identity;
+    if (!name && !email && !customAttributes) return;
+    const signed = identifierHash && expires && expires * 1000 > Date.now() ? { identifierHash, expires } : {};
+    const body = { name, email, ...signed, ...(customAttributes && { customAttributes }) };
+    // The store page sets the same identity on every page view: send it once per session.
+    const key = JSON.stringify([this.api.token, body]);
+    if (storage.get(this.k('pushed')) === key) return;
+    this.authed(() => this.api.req('POST', '/identify', body, true))
+      .then(() => storage.set(this.k('pushed'), JSON.stringify([this.api.token, body])))
+      .catch(() => {});
   }
 
   private saveForm(): void {
@@ -581,7 +641,12 @@ export class Widget {
       this.emailIn.focus();
       return;
     }
-    this.identify({ name: this.nameIn.value, email });
+    const extra: Record<string, string | number | boolean> = {};
+    (this.cfg.contactFields ?? []).forEach((f, i) => {
+      const v = this.extraIn[i]?.read();
+      if (v !== undefined) extra[f.key] = v;
+    });
+    this.identify({ name: this.nameIn.value, email, ...(Object.keys(extra).length && { customAttributes: extra }) });
     this.showForm(false);
     this.input.focus();
     if (this.blockedSend) {

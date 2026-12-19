@@ -13,6 +13,8 @@ function safeUrl(raw: string): string | null {
   const url = raw.trim();
   if (/^(https?:\/\/|mailto:)/i.test(url)) return url;
   if (/^\/(?!\/)/.test(url) || url.startsWith('#')) return url;
+  // Another article by its address ("[Returns](returns-and-exchanges)"): relative to the article page.
+  if (/^[a-z0-9][a-z0-9-]*(#[\w-]*)?$/i.test(url)) return url;
   return null;
 }
 

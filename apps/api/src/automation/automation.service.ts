@@ -7,6 +7,8 @@ import { invalid, notFound } from '../common/errors.js';
 import { newId } from '../common/ids.js';
 import { parseJson } from '../common/json.js';
 import { INTENT_NAMES } from '../ai/guardrails.js';
+import { cleanConditions, conditionMatches, type AttrCondition } from '../attributes/conditions.js';
+import { AttributesService } from '../attributes/attributes.service.js';
 
 /**
  * Basic rules: when a customer message arrives (after AI triage, so intent is
@@ -27,6 +29,8 @@ export interface RuleConditions {
   orderTotalMin?: number;
   /** Outside business hours. */
   outsideHours?: boolean;
+  /** Custom attribute conditions on the conversation or the customer (all must match). */
+  attributes?: AttrCondition[];
 }
 
 export interface RuleActions {
@@ -42,6 +46,8 @@ export interface RuleActions {
   disableAi?: boolean;
   /** Mark for human attention. */
   needsHuman?: boolean;
+  /** Set conversation custom attributes (validated against their definitions; null clears). */
+  setAttributes?: Record<string, unknown>;
   stop?: boolean;
 }
 
@@ -53,6 +59,8 @@ export interface RuleFacts {
   latestOrderFulfillment: string | null;
   latestOrderTotal: number | null;
   outsideHours: boolean;
+  conversationAttributes?: Record<string, unknown>;
+  customerAttributes?: Record<string, unknown>;
 }
 
 export function ruleMatches(c: RuleConditions, f: RuleFacts): boolean {
@@ -66,6 +74,9 @@ export function ruleMatches(c: RuleConditions, f: RuleFacts): boolean {
   if (c.orderFulfillment?.length && (!f.latestOrderFulfillment || !c.orderFulfillment.includes(f.latestOrderFulfillment))) return false;
   if (c.orderTotalMin !== undefined && c.orderTotalMin !== null && (f.latestOrderTotal === null || f.latestOrderTotal < c.orderTotalMin)) return false;
   if (c.outsideHours !== undefined && c.outsideHours !== f.outsideHours) return false;
+  for (const a of c.attributes ?? []) {
+    if (!conditionMatches(a, (a.target === 'customer' ? f.customerAttributes : f.conversationAttributes) ?? {})) return false;
+  }
   return true;
 }
 
@@ -91,6 +102,7 @@ export class AutomationService {
   constructor(
     @Inject(DATABASE) private readonly db: Database,
     private readonly audit: AuditService,
+    private readonly attributes: AttributesService,
   ) {}
 
   private async validate(storeId: string, c: RuleConditions, a: RuleActions) {
@@ -104,6 +116,11 @@ export class AutomationService {
       if (!t) throw invalid('Unknown team in assignTeam');
     }
     if (a.reply !== undefined && !a.reply.trim()) throw invalid('Reply text is empty');
+    if (c.attributes !== undefined) c.attributes = cleanConditions(c.attributes);
+    if (a.setAttributes !== undefined) {
+      if (!a.setAttributes || typeof a.setAttributes !== 'object' || Array.isArray(a.setAttributes) || !Object.keys(a.setAttributes).length) throw invalid('setAttributes is an object of attribute values');
+      await this.attributes.normalise('conversation', {}, a.setAttributes);
+    }
     if (!Object.keys(a).length) throw invalid('A rule needs at least one action');
     const store = await this.db.selectFrom('stores').select('id').where('id', '=', storeId).executeTakeFirst();
     if (!store) throw notFound('Store');

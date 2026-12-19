@@ -38,8 +38,10 @@ const when = (v: string) => new Date(v).toLocaleString();
         <el-tag :type="data.settings.drafts ? 'success' : 'info'">{{ t('Drafts for agents') }}: {{ data.settings.drafts ? t('On') : t('Off') }}</el-tag>
         <el-tag type="info">{{ t('Minimum classification confidence') }}: {{ Math.round(data.settings.minConfidence * 100) }}%</el-tag>
         <el-tag :type="data.settings.shareOrderData ? 'info' : 'success'">{{ t('Order data sent to the model') }}: {{ data.settings.shareOrderData ? t('Yes') : t('No') }}</el-tag>
+        <el-tag type="info">{{ t('Shipment status') }}: {{ data.settings.shipmentProvider === '17track' ? '17TRACK' : data.settings.shipmentProvider === 'aftership' ? 'AfterShip' : t('Off') }}</el-tag>
       </div>
       <p class="muted small">{{ t('Change these in Settings → AI.') }}</p>
+      <p v-if="data.settings.shipmentProvider" class="muted small">{{ t('Shipment status: only tracking numbers and carrier names are sent to the tracking service, with your own key; the AI sees the parcel status it returns. Set in Settings → Store connections.') }}</p>
     </div>
 
     <div v-for="tier in data.tiers" :key="tier.tier" class="card block">

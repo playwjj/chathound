@@ -14,7 +14,39 @@ const form = reactive({ platform: 'shopify', baseUrl: '', accessToken: '', clien
 async function load() {
   conns.value = await api.get('/commerce-connections', { storeId: session.storeId });
 }
-onMounted(load);
+onMounted(async () => {
+  await load();
+  const s = await api.get<{ provider: string | null; apiKey: string | null }>(`/stores/${session.storeId}/shipment-tracking`).catch(() => null);
+  if (s) Object.assign(ship, { provider: s.provider ?? '', apiKey: s.apiKey ?? '' });
+});
+
+// --- Shipment status (17TRACK / AfterShip, the store's own account) ---
+const ship = reactive({ provider: '' as string, apiKey: '', testNumber: '' });
+const shipBusy = ref(false);
+const shipResult = ref<any>(null);
+async function saveShipping() {
+  shipBusy.value = true;
+  try {
+    const r = await api.put<{ provider: string | null; apiKey: string | null }>(`/stores/${session.storeId}/shipment-tracking`, { provider: ship.provider || null, ...(ship.provider && { apiKey: ship.apiKey }) });
+    Object.assign(ship, { provider: r.provider ?? '', apiKey: r.apiKey ?? '' });
+    ElMessage.success(t('Saved'));
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    shipBusy.value = false;
+  }
+}
+async function testShipping() {
+  shipBusy.value = true;
+  shipResult.value = null;
+  try {
+    shipResult.value = await api.post(`/stores/${session.storeId}/shipment-tracking/test`, { number: ship.testNumber.trim() });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    shipBusy.value = false;
+  }
+}
 
 async function add() {
   busy.value = true;
@@ -106,5 +138,23 @@ async function remove(c: any) {
         <el-button type="primary" :loading="busy" @click="add">{{ t('Connect') }}</el-button>
       </template>
     </el-dialog>
+
+    <div class="card" style="margin-top: 16px">
+      <h3 style="margin-top: 0">{{ t('Shipment status') }}</h3>
+      <p class="muted small">{{ t('Show where a parcel is (in transit, out for delivery, delivered) in the sidebar, and let the AI answer “where is my order” with it. Uses your own 17TRACK or AfterShip account; only tracking numbers and carrier names are sent to it. Answers are cached for an hour.') }}</p>
+      <div class="row" style="gap: 8px; flex-wrap: wrap">
+        <el-select v-model="ship.provider" style="width: 160px" :placeholder="t('Off')" clearable>
+          <el-option value="17track" label="17TRACK" />
+          <el-option value="aftership" label="AfterShip" />
+        </el-select>
+        <el-input v-if="ship.provider" v-model="ship.apiKey" type="password" show-password :placeholder="t('API key')" style="max-width: 280px" />
+        <el-button type="primary" :loading="shipBusy" @click="saveShipping">{{ t('Save') }}</el-button>
+      </div>
+      <div v-if="ship.provider" class="row" style="gap: 8px; margin-top: 8px">
+        <el-input v-model="ship.testNumber" :placeholder="t('A tracking number to test')" style="max-width: 280px" />
+        <el-button :disabled="!ship.testNumber.trim()" :loading="shipBusy" @click="testShipping">{{ t('Test') }}</el-button>
+        <span v-if="shipResult" class="small">{{ t(`shipment.${shipResult.state}`) }}<span v-if="shipResult.lastEvent" class="muted"> · {{ shipResult.lastEvent.description }}<template v-if="shipResult.lastEvent.location">, {{ shipResult.lastEvent.location }}</template></span></span>
+      </div>
+    </div>
   </div>
 </template>

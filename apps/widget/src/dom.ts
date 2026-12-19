@@ -17,9 +17,9 @@ export function icon(svg: string): HTMLElement {
   return s;
 }
 
-export function safeLink(url: string, label?: string): HTMLAnchorElement | null {
+export function safeLink(url: string, label?: string, base?: string): HTMLAnchorElement | null {
   try {
-    const u = new URL(url);
+    const u = base ? new URL(url, base) : new URL(url);
     if (u.protocol !== 'http:' && u.protocol !== 'https:') return null;
     return h('a', { href: u.href, target: '_blank', rel: 'noopener noreferrer' }, label ?? url);
   } catch {
@@ -52,7 +52,8 @@ const ALLOWED_TAGS = new Set(['P', 'BR', 'STRONG', 'EM', 'CODE', 'PRE', 'UL', 'O
  * inside store pages, so it is filtered again: allowed tags only, no
  * attributes except safe href/src/alt, links open in a new tab.
  */
-export function sanitizedFragment(html: string): DocumentFragment {
+/** `base`: absolute URL that relative links resolve against (the article's help center page). */
+export function sanitizedFragment(html: string, base?: string): DocumentFragment {
   const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
   const clean = (node: Node, into: Node) => {
     for (const child of Array.from(node.childNodes)) {
@@ -68,7 +69,7 @@ export function sanitizedFragment(html: string): DocumentFragment {
       }
       let out: HTMLElement;
       if (el.tagName === 'A') {
-        out = safeLink(el.getAttribute('href') ?? '', '') ?? document.createElement('span');
+        out = safeLink(el.getAttribute('href') ?? '', '', base) ?? document.createElement('span');
       } else if (el.tagName === 'IMG') {
         const src = el.getAttribute('src') ?? '';
         if (!/^https:\/\//i.test(src)) continue;

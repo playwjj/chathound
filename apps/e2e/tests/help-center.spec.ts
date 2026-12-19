@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { adminApi, BASE, json, seedStore } from './helpers';
+import { adminApi, BASE, json, seedStore, signIn, useStore } from './helpers';
 
 test('help center: published articles are suggested in the widget and served as a public page', async ({ page }) => {
   const api = await adminApi();
@@ -46,4 +46,40 @@ test('help center: published articles are suggested in the widget and served as 
   await expect(page.getByText(/result/)).toBeVisible();
   await expect(page.locator('main')).not.toContainText('Internal refund playbook');
   expect(article.slug).toBe('how-returns-work');
+});
+
+test('help center: a search with no results becomes a published article', async ({ page }) => {
+  const api = await adminApi();
+  const stamp = Date.now();
+  const { store } = await seedStore(api, `E2E help loop ${stamp}`);
+  await json(api.post('/v1/kb/articles', { data: { storeId: store.id, title: 'Shipping times', body: 'We ship in 2 days.', isPublic: true } }));
+  const slug = `e2e-loop-${stamp}`;
+  await json(api.put(`/v1/help-center?storeId=${store.id}`, { data: { slug, enabled: true } }));
+
+  // A visitor looks for something that is not there.
+  await page.goto(`${BASE}/help/${slug}?q=gift%20wrapping`);
+  await expect(page.locator('main')).toContainText('No articles match');
+  await expect(page.locator('link[rel="canonical"]')).toHaveCount(0);
+
+  await signIn(page);
+  await useStore(page, store.id);
+  await page.goto('/settings/help');
+  const miss = page.locator('.miss', { hasText: 'gift wrapping' });
+  await expect(miss).toContainText('1');
+  await miss.getByRole('button', { name: 'Write an article' }).click();
+  const dialog = page.getByRole('dialog', { name: 'New article' });
+  await expect(dialog.getByRole('textbox').first()).toHaveValue('gift wrapping');
+  await expect(dialog.getByRole('button', { name: /Draft with AI/ })).toBeVisible();
+  await dialog.getByRole('textbox').first().fill('Gift wrapping');
+  await dialog.locator('textarea').fill('Add gift wrapping at checkout for **$3**.');
+  await dialog.getByText('Publish to the help center and the chat widget').click();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto(`${BASE}/help/${slug}?q=gift%20wrapping`);
+  await page.getByRole('link', { name: 'Gift wrapping' }).click();
+  await expect(page.locator('article strong')).toHaveText('$3');
+  await expect(page.locator('link[rel="canonical"]')).toHaveAttribute('href', new RegExp(`/help/${slug}/a/gift-wrapping$`));
+  const sitemap = await page.request.get(`${BASE}/help/${slug}/sitemap.xml`);
+  expect(await sitemap.text()).toContain(`/help/${slug}/a/gift-wrapping`);
 });

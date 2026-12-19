@@ -56,7 +56,8 @@ const CSS = `
 body{margin:0;font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Microsoft YaHei",sans-serif;color:#1f2937;background:#f8fafc}
 a{color:var(--brand)}
 header{background:var(--brand);color:#fff;padding:28px 20px 56px}
-header .in,main{max-width:860px;margin:0 auto}
+header .in{max-width:820px;margin:0 auto}
+main{max-width:860px;margin:0 auto}
 header a.home{color:#fff;text-decoration:none;font-weight:600;font-size:20px}
 header p{margin:6px 0 0;opacity:.9}
 form.search{display:flex;gap:8px;max-width:860px;margin:-28px auto 0;padding:0 20px}

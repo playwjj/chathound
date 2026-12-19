@@ -284,7 +284,7 @@ export class Widget {
     back.onclick = () => this.closeArticle();
     const body = h('div', { class: 'bd2' });
     body.append(sanitizedFragment(a.html));
-    const ask = h('div', { class: 'row' });
+    const ask = h('div', { class: 'ask' });
     const yes = h('button', { class: 'btn', type: 'button' }, t.solvedYes);
     const no = h('button', { class: 'btn sec', type: 'button' }, t.solvedNo);
     const vote = (helpful: boolean) => this.api.req('POST', `/articles/${encodeURIComponent(a.id)}/feedback`, { helpful }).catch(() => {});
@@ -297,7 +297,7 @@ export class Widget {
       this.closeArticle();
       this.input.focus();
     };
-    ask.append(h('span', { class: 'nt' }, t.solved), yes, no);
+    ask.append(h('p', { class: 'nt' }, t.solved), h('div', { class: 'row' }, yes, no));
     const full = a.url ? h('a', { href: a.url, target: '_blank', rel: 'noopener noreferrer', class: 'nt' }, t.fullArticle + ' ↗') : null;
     this.articleEl = h('div', { class: 'ar' }, back, h('h3', null, a.title), body, full, ask);
     for (const el of this.chatParts()) el.hidden = true;

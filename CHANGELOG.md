@@ -2,6 +2,21 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
+## 2.1.0 — 2026-12-19
+
+Putting 2.0 to work.
+
+- **Filter and automate by custom attributes**: the inbox filter and saved views can match conversation or customer attributes (is, is not, has a value, is empty; greater/less than for numbers and dates). Automation rules can use them as conditions and set conversation attributes as an action (e.g. membership = gold → high priority, VIP team). Macros can insert `{{conversation.attr.<key>}}` and `{{customer.attr.<key>}}`. Values are indexed, so filtering 100,000 conversations stays well under a third of a second.
+- **Verified visitors in the chat**: turn on identity verification on a website chat and your store signs the logged-in customer's email (HMAC-SHA256 with a secret only the store and ChatHound know). A correctly signed visitor is treated as that verified customer — order questions work in the chat and their earlier anonymous chat moves along. Wrong, altered or expired signatures stay unverified, are logged, and never merge anything. The channel page gives a ready Shopify Liquid snippet; the WooCommerce plugin (1.1) signs automatically once you paste the secret. The secret can be rotated at any time.
+- **Visitor fields (pre-chat form)**: mark a customer attribute "Visitors can fill it in" and it appears in the chat's contact form (and can be passed by the store page); visitors cannot set any other attribute.
+- **Help center that tells you what to write**: searches that found nothing are listed in Settings → Help center (just the words and a count — terms that look like an email address or an order number are dropped), each with **Write an article**. The editor can **Draft with AI** from your knowledge base, marking missing facts as [TODO]; nothing is published until a person ticks Publish and saves.
+- **Help center for search engines**: `/help/<address>/sitemap.xml`, canonical links, Article structured data; crawler visits no longer count as views; search result pages are not cached.
+- **Article languages**: give a published article a language; the help center shows a language switch and the widget suggests articles in the visitor's browser language (articles without a language show everywhere).
+- **Where's my parcel**: connect your own 17TRACK or AfterShip account (Settings → Store connections → Shipment status) and the sidebar shows each parcel's status, last scan and expected delivery; the AI's order answers use it too. Only tracking numbers and carrier names are sent, results are cached for an hour, and the AI trust centre says which service is used.
+- Links between articles (`[Returns](returns-and-exchanges)` or `/help/...`) now work inside the chat widget instead of turning into plain text.
+
+Upgrading: migrations run on start (new tables for the attribute index, search misses and shipment status, and a few new columns; existing attribute values are indexed during the migration). Nothing changes until you turn the new options on. WooCommerce stores that want verified visitors update the plugin to 1.1.
+
 ## 2.0.0 — 2026-12-19
 
 Self-service and richer context.

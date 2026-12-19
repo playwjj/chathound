@@ -47,11 +47,11 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome). T
 
 - **Unified inbox** — email (IMAP polling or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
 - **Agent console** — saved views, ⌘K command palette, notification center, keyboard shortcuts, getting-started checklist, presence and auto-assignment
-- **Customer sidebar** — profile, orders, tracking links (carrier recognised when the store gives only a number), custom attributes, conversation history; widget order lookup and return/exchange requests
+- **Customer sidebar** — profile, orders, tracking links (carrier recognised when the store gives only a number) and live shipment status (17TRACK / AfterShip, your own key), custom attributes, conversation history; widget order lookup, signed visitor identity and return/exchange requests
 - **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog
-- **Knowledge base & help center** — policies, FAQ and product catalog with RAG retrieval (keyword fallback when embeddings are unavailable); publish articles to a public help center at `/help/<address>` and have the widget suggest them before a chat starts, with views, votes and chats-avoided counts
+- **Knowledge base & help center** — policies, FAQ and product catalog with RAG retrieval (keyword fallback when embeddings are unavailable); publish articles to a public help center at `/help/<address>` and have the widget suggest them before a chat starts (per language), with views, votes, chats-avoided counts, searches with no results and AI-drafted articles for them
 - **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
-- **Operations** — automation rules (including order-amount routing), business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
+- **Operations** — automation rules (including order-amount routing and custom-attribute conditions/actions), attribute filters in views, business hours, SLA targets with auto-escalation, CSAT surveys, team and AI reports
 - **History import** — MBOX, generic CSV/JSON, and Help Scout / Gorgias exports: their report & analytics CSV columns are recognised, and API JSON (Help Scout threads, Gorgias messages, internal notes included) imports full thread history. Note their UI CSV exports contain no message bodies (Gorgias analytics has public message text); attachment files are not in those exports, so file names are noted in the message. Imports trigger no AI, automation or mail, and re-running a file skips what is already there
 - **Platform** — English/Chinese UI, dark mode, store-scoped agents, two-factor sign-in, audit log, webhooks, API tokens, S3-compatible attachment storage, Prometheus metrics, single Docker image + compose
 
@@ -97,10 +97,11 @@ Settings → Store connections. All read-only; ChatHound never writes to your st
 - **Shopify** — custom app access token, or Client ID + Client secret with automatic token renewal. `read_orders` is required; without `read_customers` orders still sync (matched to customers by email) with a visible warning.
 - **WooCommerce** — consumer key/secret from the REST API settings.
 - **CatalogHound** — scoped API token; products flow into the knowledge base, and the AI checks **live stock / restock ETA** through CatalogHound when customers ask about availability (cited, never guessed; honest fallback when not connected).
+- **Shipment status** (optional) — your own 17TRACK or AfterShip API key. Only tracking numbers and carrier names are sent; answers are cached for an hour and used by the sidebar and the AI's order answers.
 
 ### Help center
 
-Settings → Help center: choose an address (`/help/<address>`), turn it on, and tick **Publish to the help center** on the knowledge-base articles customers should see. Pages are plain server-rendered HTML (searchable, indexable, no scripts); the widget suggests the same articles. Put the help center on your store's own domain by proxying `/help/` to ChatHound, or link to it as is.
+Settings → Help center: choose an address (`/help/<address>`), turn it on, and tick **Publish to the help center** on the knowledge-base articles customers should see. Pages are plain server-rendered HTML (searchable, no scripts, with `sitemap.xml`, canonical links and Article structured data); the widget suggests the same articles. Give articles a language to get a language switch. Put the help center on your store's own domain by proxying `/help/` to ChatHound, or link to it as is.
 
 ### Website widget
 
@@ -111,6 +112,8 @@ Create a widget channel and paste the snippet it gives you before `</body>` in y
 ```
 
 The channel page has one-click install tabs: **Shopify** (Custom liquid / app-embed snippet, no app install) and **WooCommerce** (single-file plugin in [`integrations/woocommerce/`](integrations/woocommerce/) — upload, activate, paste your ChatHound URL + channel key under Settings → ChatHound).
+
+**Verified visitors**: on the channel's *Identity verification* tab, generate a secret. The store page then signs the logged-in customer: `identifierHash = HMAC-SHA256(secret, "<lowercased email>:<expires>")`, set as `window.ChatHoundSettings = { identity: { email, expires, identifierHash } }` before the snippet (the tab has a ready Shopify Liquid version; the WooCommerce plugin does it when you paste the secret). Signed visitors are treated as verified customers; anything else stays an unverified claim.
 
 ## Upgrading & backups
 

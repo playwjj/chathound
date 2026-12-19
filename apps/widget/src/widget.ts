@@ -291,8 +291,9 @@ export class Widget {
     const back = h('button', { class: 'lk', type: 'button' }, `← ${t.back}`);
     back.onclick = () => this.closeArticle();
     const body = h('div', { class: 'bd2' });
-    // Relative links in the article point into the help center (served by the same ChatHound).
-    body.append(sanitizedFragment(a.html, a.url ?? `${new URL(this.api.base).origin}/`));
+    // Relative links in the article point into the help center; with the help center off (no url)
+    // they have nowhere to go and stay plain text.
+    body.append(sanitizedFragment(a.html, a.url ?? undefined));
     const ask = h('div', { class: 'ask' });
     const yes = h('button', { class: 'btn', type: 'button' }, t.solvedYes);
     const no = h('button', { class: 'btn sec', type: 'button' }, t.solvedNo);

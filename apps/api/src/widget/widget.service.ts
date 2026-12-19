@@ -285,6 +285,9 @@ export class WidgetService {
    * the signature is wrong or expired, the email is only an unverified claim.
    */
   async identify(v: Visitor, ip: string | null, dto: IdentifyInput) {
+    // Validate visitor-set attributes first: a refused value must not leave the identity half-applied.
+    const attrs = dto.customAttributes && Object.keys(dto.customAttributes).length ? dto.customAttributes : null;
+    if (attrs) await this.attributes.checkVisitorValues(attrs);
     let customerId = v.customerId;
     let verified = false;
     if (dto.identifierHash !== undefined) {
@@ -305,7 +308,7 @@ export class WidgetService {
       }
     }
     if (!verified) await this.customers.recordClaim(v.customerId, { name: dto.name, email: dto.email });
-    if (dto.customAttributes && Object.keys(dto.customAttributes).length) await this.attributes.setFromVisitor(customerId, dto.customAttributes);
+    if (attrs) await this.attributes.setFromVisitor(customerId, attrs);
     return { ok: true, verified };
   }
 

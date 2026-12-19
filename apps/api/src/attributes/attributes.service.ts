@@ -186,10 +186,16 @@ export class AttributesService {
   }
 
   /** Values a visitor sent: only attributes marked visitor-editable; anything else is refused. */
-  async setFromVisitor(customerId: string, patch: Record<string, unknown>) {
+  /** Throws (changing nothing) unless every key is visitor-editable and every value fits its type. */
+  async checkVisitorValues(patch: Record<string, unknown>) {
     const allowed = new Set((await this.list('customer')).filter((d) => d.visitorEditable).map((d) => d.key));
     const refused = Object.keys(patch).filter((k) => !allowed.has(k));
     if (refused.length) throw invalid(`Visitors cannot set: ${refused.join(', ')}`, { keys: refused });
+    await this.normalise('customer', {}, patch);
+  }
+
+  async setFromVisitor(customerId: string, patch: Record<string, unknown>) {
+    await this.checkVisitorValues(patch);
     if (!Object.keys(patch).length) return null;
     return this.setCustomer({ kind: 'system', id: 'widget', name: 'widget visitor', userId: null, permissions: [], ip: null }, customerId, patch);
   }

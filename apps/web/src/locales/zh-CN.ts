@@ -873,5 +873,10 @@ const zhCN: Record<string, string> = {
   "Follow": "关注",
   "Unfollow": "取消关注",
   "Add": "添加",
+  "Push notifications": "推送通知",
+  "Mentions, assignments, new messages in conversations you own or follow, and SLA breaches pop up on this device even when the console is closed. They show the conversation number only, never the message.": "被 @提及、被分配、你负责或关注的会话有新消息、SLA 超时时，即使控制台已关闭也会在本设备弹出提醒。提醒只显示会话编号，不含消息内容。",
+  "On this device": "在本设备上",
+  "This browser cannot receive push notifications here (they need HTTPS and a supporting browser).": "当前浏览器无法在此接收推送（需要 HTTPS 和支持推送的浏览器）。",
+  "The browser blocked notifications for this site. Allow them in the site settings, then try again.": "浏览器已阻止本站通知。请在网站设置中允许后重试。",
 };
 export default zhCN;

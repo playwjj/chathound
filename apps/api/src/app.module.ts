@@ -22,6 +22,8 @@ import { ViewsService } from './conversations/views.service.js';
 import { ViewsController } from './conversations/views.controller.js';
 import { InboxNotificationsService } from './notifications/inbox-notifications.service.js';
 import { ParticipantsService } from './conversations/participants.service.js';
+import { PushService } from './notifications/push.service.js';
+import { PushController } from './notifications/push.controller.js';
 import { NotificationsController } from './notifications/notifications.controller.js';
 import { SearchController } from './search/search.controller.js';
 import { OnboardingController } from './onboarding/onboarding.controller.js';
@@ -236,6 +238,7 @@ export class SystemController {
     ChannelsController,
     CustomersController,
     ConversationsController,
+    PushController,
     MacrosController,
     AttachmentsController,
     EventsController,
@@ -254,6 +257,7 @@ export class SystemController {
     ViewsService,
     InboxNotificationsService,
     ParticipantsService,
+    PushService,
     TwoFactorService,
     SettingsService,
     RetentionService,

@@ -11,6 +11,7 @@ describe('SECRET_KEY rotation', () => {
   let app: INestApplication;
   let storeId: string;
   let channelId: string;
+  let pushKey = '';
 
   before(async () => {
     await resetDatabase();
@@ -25,6 +26,9 @@ describe('SECRET_KEY rotation', () => {
     channelId = ch.body.id;
     assert.equal((await c.patch(`/v1/stores/${storeId}/ai-settings`, { enabled: true, main: { baseUrl: 'https://llm.test/v1', apiKey: 'sk-live-rotate7777', model: 'm', inputPrice: 1, outputPrice: 2 } })).status, 200);
     assert.equal((await c.post('/v1/webhooks', { url: 'https://hooks.test/r', events: ['message.created'] })).status, 201);
+    const tr = await c.put(`/v1/stores/${storeId}/shipment-tracking`, { provider: '17track', apiKey: 'track-key-rot9' });
+    assert.equal(tr.status, 200, JSON.stringify(tr.body));
+    pushKey = (await c.get('/v1/push')).body.publicKey;
     await app.close();
   });
   after(async () => {
@@ -39,11 +43,11 @@ describe('SECRET_KEY rotation', () => {
     try {
       await assert.rejects(rotateSecrets(db, 'wrong-key-wrong-key-wrong-key-0123456789', NEW), /neither the old nor the new/);
       const dry = await rotateSecrets(db, OLD, NEW, { dryRun: true });
-      assert.deepEqual(dry.rotated, { channels: 1, webhooks: 1, modelKeys: 1 });
+      assert.deepEqual(dry.rotated, { channels: 1, webhooks: 1, modelKeys: 1, shipmentTracking: 1, pushKeys: 1 });
       const r = await rotateSecrets(db, OLD, NEW);
-      assert.deepEqual(r.rotated, { channels: 1, webhooks: 1, modelKeys: 1 });
+      assert.deepEqual(r.rotated, { channels: 1, webhooks: 1, modelKeys: 1, shipmentTracking: 1, pushKeys: 1 });
       const again = await rotateSecrets(db, OLD, NEW);
-      assert.deepEqual([again.rotated, again.alreadyNew], [{}, 3]);
+      assert.deepEqual([again.rotated, again.alreadyNew], [{}, 5]);
     } finally {
       await db.destroy();
     }
@@ -55,6 +59,8 @@ describe('SECRET_KEY rotation', () => {
     await c.login('admin', 'Kestrel7413');
     assert.equal((await c.get(`/v1/stores/${storeId}/ai-settings`)).body.main.apiKey, '••••7777');
     assert.ok((await c.get('/v1/webhooks')).body[0].secret.startsWith('••••'));
+    assert.equal((await c.get(`/v1/stores/${storeId}/shipment-tracking`)).body.provider, '17track');
+    assert.equal((await c.get('/v1/push')).body.publicKey, pushKey, 'same VAPID keys after rotation');
     const { StoresService } = await import('../src/stores/stores.service.js');
     const { DATABASE } = await import('../src/db/database.js');
     const row = await (app.get(DATABASE) as any).selectFrom('channels').selectAll().where('id', '=', channelId).executeTakeFirst();

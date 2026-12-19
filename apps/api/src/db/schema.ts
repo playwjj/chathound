@@ -411,6 +411,18 @@ export interface AttributeIndexTable {
   value_num: number | null;
 }
 
+export interface PushSubscriptionsTable {
+  id: string;
+  user_id: string;
+  endpoint: string;
+  endpoint_hash: string;
+  p256dh: string;
+  auth: string;
+  user_agent: string | null;
+  created_at: Ts;
+  last_used_at: Ts | null;
+}
+
 export interface ConversationParticipantsTable {
   conversation_id: string;
   user_id: string;
@@ -574,6 +586,7 @@ export interface DB {
   help_search_misses: HelpSearchMissesTable;
   shipment_status: ShipmentStatusTable;
   conversation_participants: ConversationParticipantsTable;
+  push_subscriptions: PushSubscriptionsTable;
   attribute_definitions: AttributeDefinitionsTable;
   attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;

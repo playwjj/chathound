@@ -23,6 +23,7 @@ import * as m0020 from './migrations/0020_help_search_misses.js';
 import * as m0021 from './migrations/0021_shipment_status.js';
 import * as m0022 from './migrations/0022_article_language.js';
 import * as m0023 from './migrations/0023_participants.js';
+import * as m0024 from './migrations/0024_push_subscriptions.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -49,6 +50,7 @@ const migrations: Record<string, Migration> = {
   '0021_shipment_status': m0021,
   '0022_article_language': m0022,
   '0023_participants': m0023,
+  '0024_push_subscriptions': m0024,
 };
 
 class StaticProvider implements MigrationProvider {

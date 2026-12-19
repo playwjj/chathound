@@ -7,6 +7,7 @@ import { api, errorText } from '../api';
 import { can } from '../session';
 import { t } from '../i18n';
 import { dateTime, money, timeAgo, usd } from '../format';
+import AttributeList, { type AttributeDef } from './AttributeList.vue';
 
 const props = defineProps<{ conversation: any }>();
 const emit = defineEmits<{ changed: [] }>();
@@ -18,7 +19,25 @@ const refreshing = ref(false);
 const csat = ref<Array<{ status: string; rating: number | null; comment: string | null }>>([]);
 const tagInput = ref('');
 const note = ref('');
-const open = ref(['conv', 'orders', 'contact']);
+const open = ref(['conv', 'attrs', 'orders', 'contact']);
+const defs = ref<Array<AttributeDef & { appliesTo: 'customer' | 'conversation' }>>([]);
+const convDefs = () => defs.value.filter((d) => d.appliesTo === 'conversation');
+const customerDefs = () => defs.value.filter((d) => d.appliesTo === 'customer');
+let defsLoaded = false;
+async function saveAttribute(target: 'conversation' | 'customer', key: string, value: unknown) {
+  try {
+    if (target === 'conversation') {
+      const r = await api.put(`/conversations/${props.conversation.id}/attributes`, { values: { [key]: value } });
+      props.conversation.customAttributes = r.customAttributes;
+      emit('changed');
+    } else {
+      const r = await api.put(`/customers/${customer.value.id}/attributes`, { values: { [key]: value } });
+      customer.value.customAttributes = r.customAttributes;
+    }
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  }
+}
 const merging = ref(false);
 const mergeQ = ref('');
 const mergeHits = ref<any[]>([]);
@@ -79,6 +98,10 @@ async function mergeInto(target: any) {
 }
 
 async function load() {
+  if (!defsLoaded) {
+    defs.value = await api.get('/attributes').catch(() => []);
+    defsLoaded = true;
+  }
   customer.value = await api.get(`/customers/${props.conversation.customer.id}`);
   note.value = customer.value.note ?? '';
   cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
@@ -160,6 +183,13 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
           </div>
         </el-collapse-item>
 
+        <el-collapse-item v-if="defs.length" :title="t('Attributes')" name="attrs">
+          <div v-if="convDefs().length" class="muted small sub">{{ t('Conversation') }}</div>
+          <AttributeList :defs="convDefs()" :values="conversation.customAttributes ?? {}" :editable="can('inbox.reply')" @save="(k, v) => saveAttribute('conversation', k, v)" />
+          <div v-if="customerDefs().length" class="muted small sub">{{ t('Customer') }}</div>
+          <AttributeList :defs="customerDefs()" :values="customer.customAttributes ?? {}" :editable="can('customers.write')" @save="(k, v) => saveAttribute('customer', k, v)" />
+        </el-collapse-item>
+
         <el-collapse-item name="orders">
           <template #title>
             <span class="grow">{{ t('Orders') }} ({{ customer.orders.length }})</span>
@@ -233,6 +263,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
 .order { border: 1px solid var(--ch-border); border-radius: 8px; padding: 8px 10px; margin-bottom: 8px; }
 .lines { margin: 4px 0; padding-left: 16px; }
 .hit { padding: 8px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; }
+.sub { margin-top: 6px; text-transform: uppercase; letter-spacing: .04em; font-size: 11px; }
 .hist { padding: 6px 0; border-bottom: 1px solid var(--ch-border); cursor: pointer; font-size: 13px; }
 :deep(.el-collapse-item__header) { background: transparent; font-weight: 600; }
 :deep(.el-collapse-item__wrap) { background: transparent; }

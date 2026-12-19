@@ -353,6 +353,7 @@ export class ConversationsService {
       aiTier: c.ai_tier,
       needsHuman: c.needs_human === 1,
       tags: tags.map((t) => t.tag),
+      customAttributes: parseJson<Record<string, unknown>>(c.custom_attributes ?? null, {}),
       messageCount: c.message_count,
       sla: { dueAt: c.sla_due_at, breached: !!(c.sla_due_at && c.sla_breached_at && c.sla_breached_at >= c.sla_due_at), lastBreachAt: c.sla_breached_at },
       firstResponseAt: c.first_response_at,

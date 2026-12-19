@@ -16,6 +16,7 @@ import * as m0013 from './migrations/0013_notifications.js';
 import * as m0014 from './migrations/0014_event_relay.js';
 import * as m0015 from './migrations/0015_list_indexes.js';
 import * as m0016 from './migrations/0016_help_center.js';
+import * as m0017 from './migrations/0017_custom_attributes.js';
 
 /** Migrations are registered statically so the build output is self-contained. */
 const migrations: Record<string, Migration> = {
@@ -35,6 +36,7 @@ const migrations: Record<string, Migration> = {
   '0014_event_relay': m0014,
   '0015_list_indexes': m0015,
   '0016_help_center': m0016,
+  '0017_custom_attributes': m0017,
 };
 
 class StaticProvider implements MigrationProvider {

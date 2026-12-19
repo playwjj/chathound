@@ -228,6 +228,7 @@ export interface CustomersTable {
   timezone: string | null;
   tags: string | null;
   note: string | null;
+  custom_attributes: Generated<string | null>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -276,6 +277,7 @@ export interface ConversationsTable {
   resolved_at: Ts | null;
   sla_due_at: Generated<Ts | null>;
   sla_breached_at: Generated<Ts | null>;
+  custom_attributes: Generated<string | null>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -381,6 +383,19 @@ export interface KbArticlesTable {
   category: Generated<string | null>;
   indexed_at: Ts | null;
   created_by: string | null;
+  created_at: Ts;
+  updated_at: Ts;
+}
+
+export interface AttributeDefinitionsTable {
+  id: string;
+  applies_to: string;
+  key: string;
+  label: string;
+  type: string;
+  options: string | null;
+  description: string | null;
+  position: Generated<number>;
   created_at: Ts;
   updated_at: Ts;
 }
@@ -522,6 +537,7 @@ export interface DB {
   kb_articles: KbArticlesTable;
   kb_chunks: KbChunksTable;
   help_stats: HelpStatsTable;
+  attribute_definitions: AttributeDefinitionsTable;
   ai_runs: AiRunsTable;
   automation_rules: AutomationRulesTable;
   webhooks: WebhooksTable;

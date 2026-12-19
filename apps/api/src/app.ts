@@ -13,6 +13,9 @@ import { AuthService } from './auth/auth.service.js';
 import { ErrorFilter } from './common/errors.js';
 import { securityHeaders } from './common/security-headers.js';
 import { APP_CONFIG, type AppConfig } from './config.js';
+import { RateLimiter } from './common/rate-limiter.js';
+import { HelpCenterService } from './help/help.service.js';
+import { helpCenterRouter } from './help/pages.js';
 
 type ReqWithRaw = express.Request & { rawBody?: Buffer };
 
@@ -152,12 +155,14 @@ export async function createApp(opts: { logger?: boolean } = {}): Promise<INestA
     });
     app.use('/widget', express.static(widgetDir, { maxAge: '10m', setHeaders: staticHeaders }));
   }
+  // Public help center (server-rendered, no console needed).
+  app.use('/help', helpCenterRouter(app.get(HelpCenterService), app.get(RateLimiter)));
   // Agent console SPA.
   const webDir = resolve(cfg.webDir);
   if (existsSync(resolve(webDir, 'index.html'))) {
     app.use(express.static(webDir, { index: false, maxAge: '1h', setHeaders: staticHeaders }));
     app.use((req: express.Request, res: express.Response, next: express.NextFunction) => {
-      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path === '/healthz' || req.path === '/readyz' || req.path === '/metrics') return next();
+      if (req.method !== 'GET' || req.path.startsWith('/v1/') || req.path.startsWith('/widget/') || req.path.startsWith('/help/') || req.path === '/healthz' || req.path === '/readyz' || req.path === '/metrics') return next();
       res.setHeader('Cache-Control', 'no-cache');
       res.sendFile(resolve(webDir, 'index.html'));
     });

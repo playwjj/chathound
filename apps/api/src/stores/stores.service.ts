@@ -1,6 +1,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { APP_CONFIG, type AppConfig } from '../config.js';
 import { DATABASE, type Database } from '../db/database.js';
+import type { Selectable } from 'kysely';
 import type { ChannelRow, StoresTable } from '../db/schema.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
@@ -36,6 +37,8 @@ export interface WidgetChannelSettings {
   offlineMode: 'message' | 'hide';
   /** Offer the "Return or exchange" form in the widget. */
   returnRequests: boolean;
+  /** Suggest published help articles before (and while) the visitor writes. */
+  articleSuggestions: boolean;
 }
 
 export const DEFAULT_EMAIL_SETTINGS: EmailChannelSettings = { address: '', fromName: '', signature: '', smtp: null, imap: null };
@@ -47,9 +50,10 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetChannelSettings = {
   requireEmail: false,
   offlineMode: 'message',
   returnRequests: true,
+  articleSuggestions: true,
 };
 
-export function storeView(s: StoresTable) {
+export function storeView(s: Selectable<StoresTable>) {
   return {
     id: s.id,
     name: s.name,

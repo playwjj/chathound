@@ -62,6 +62,9 @@ export class WidgetService {
   async config(publicKey: string, origin: string | undefined) {
     const { channel, settings } = await this.channel(publicKey, origin);
     const store = await this.db.selectFrom('stores').select(['name', 'timezone', 'business_hours']).where('id', '=', channel.store_id).executeTakeFirstOrThrow();
+    const published =
+      settings.articleSuggestions !== false &&
+      !!(await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', channel.store_id).where('is_public', '=', 1).where('is_active', '=', 1).limit(1).executeTakeFirst());
     return {
       storeName: store.name,
       color: settings.color,
@@ -70,6 +73,7 @@ export class WidgetService {
       requireEmail: settings.requireEmail,
       offlineMode: settings.offlineMode,
       returnRequests: settings.returnRequests !== false,
+      articles: published,
       online: isOpen(parseJson<BusinessHours | null>(store.business_hours, null), store.timezone),
     };
   }

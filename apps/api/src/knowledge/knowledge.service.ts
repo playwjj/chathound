@@ -1,5 +1,6 @@
 import { Inject, Injectable, Logger } from '@nestjs/common';
 import { DATABASE, type Database } from '../db/database.js';
+import type { Selectable } from 'kysely';
 import type { KbArticlesTable } from '../db/schema.js';
 import { AuditService } from '../audit/audit.service.js';
 import type { Actor } from '../auth/actor.js';
@@ -15,7 +16,7 @@ import type { NormalizedProduct } from '../commerce/connectors.js';
 
 export type KbSource = 'manual' | 'product' | 'reply';
 
-export function articleView(a: KbArticlesTable) {
+export function articleView(a: Selectable<KbArticlesTable>) {
   return {
     id: a.id,
     storeId: a.store_id,
@@ -25,6 +26,9 @@ export function articleView(a: KbArticlesTable) {
     isActive: a.is_active === 1,
     version: a.version,
     externalRef: a.external_ref,
+    isPublic: a.is_public === 1,
+    slug: a.slug,
+    category: a.category,
     indexedAt: a.indexed_at,
     createdAt: a.created_at,
     updatedAt: a.updated_at,
@@ -40,6 +44,21 @@ export interface KbHit {
   content: string;
   score: number;
 }
+
+/** URL slug from a title: ASCII words, else a short id-based fallback (CJK titles). */
+export function slugify(title: string, id: string): string {
+  const base = title
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80)
+    .replace(/-+$/, '');
+  return base.length >= 3 ? base : `a-${id.slice(-8).toLowerCase()}`;
+}
+
+const SLUG_RE = /^[a-z0-9][a-z0-9-]{0,118}[a-z0-9]$/;
 
 /** Split into ~800 character chunks on paragraph boundaries, title kept as context. */
 export function chunkText(title: string, body: string, size = 800): string[] {
@@ -111,8 +130,10 @@ export class KnowledgeService {
     return a;
   }
 
-  async list(q: { page: number; pageSize: number; storeId?: string; storeIds?: string[]; source?: string; q?: string }): Promise<Page<unknown>> {
+  async list(q: { page: number; pageSize: number; storeId?: string; storeIds?: string[]; source?: string; q?: string; isPublic?: boolean; category?: string }): Promise<Page<unknown>> {
     let query = this.db.selectFrom('kb_articles');
+    if (q.isPublic !== undefined) query = query.where('is_public', '=', q.isPublic ? 1 : 0);
+    if (q.category) query = query.where('category', '=', q.category);
     if (q.storeId) query = query.where('store_id', '=', q.storeId);
     if (q.storeIds) query = query.where('store_id', 'in', q.storeIds.length ? q.storeIds : ['-']);
     if (q.source) query = query.where('source', '=', q.source);
@@ -131,12 +152,33 @@ export class KnowledgeService {
     return articleView(await this.row(id));
   }
 
-  async create(actor: Actor, dto: { storeId: string; title: string; body: string; source?: KbSource; isActive?: boolean; externalRef?: string | null }) {
+  /** A slug free within the store: the requested one (must be valid and free) or one derived from the title. */
+  private async uniqueSlug(storeId: string, id: string, title: string, requested?: string | null) {
+    if (requested) {
+      if (!SLUG_RE.test(requested)) throw invalid('Slug: lowercase letters, digits and dashes (2-120)');
+      const taken = await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', storeId).where('slug', '=', requested).where('id', '!=', id).executeTakeFirst();
+      if (taken) throw invalid('Another article already uses this slug');
+      return requested;
+    }
+    const base = slugify(title, id);
+    for (let i = 1; ; i++) {
+      const candidate = i === 1 ? base : `${base}-${i}`;
+      const taken = await this.db.selectFrom('kb_articles').select('id').where('store_id', '=', storeId).where('slug', '=', candidate).where('id', '!=', id).executeTakeFirst();
+      if (!taken) return candidate;
+    }
+  }
+
+  async create(
+    actor: Actor,
+    dto: { storeId: string; title: string; body: string; source?: KbSource; isActive?: boolean; externalRef?: string | null; isPublic?: boolean; slug?: string | null; category?: string | null },
+  ) {
     const store = await this.db.selectFrom('stores').select('id').where('id', '=', dto.storeId).executeTakeFirst();
     if (!store) throw notFound('Store');
     if (!dto.title.trim() || !dto.body.trim()) throw invalid('Title and text are required');
+    if (dto.isPublic && (dto.source ?? 'manual') !== 'manual') throw invalid('Only written articles can be published to the help center');
     const id = newId();
     const now = new Date();
+    const slug = dto.isPublic || dto.slug ? await this.uniqueSlug(dto.storeId, id, dto.title.trim(), dto.slug) : null;
     await this.db
       .insertInto('kb_articles')
       .values({
@@ -148,6 +190,9 @@ export class KnowledgeService {
         is_active: dto.isActive === false ? 0 : 1,
         version: 1,
         external_ref: dto.externalRef ?? null,
+        is_public: dto.isPublic ? 1 : 0,
+        slug,
+        category: dto.category?.trim() || null,
         indexed_at: null,
         created_by: actor.userId,
         created_at: now,
@@ -160,8 +205,13 @@ export class KnowledgeService {
     return this.get(id);
   }
 
-  async update(actor: Actor, id: string, dto: { title?: string; body?: string; isActive?: boolean }) {
+  async update(actor: Actor, id: string, dto: { title?: string; body?: string; isActive?: boolean; isPublic?: boolean; slug?: string | null; category?: string | null }) {
     const a = await this.row(id);
+    if (dto.isPublic && a.source !== 'manual') throw invalid('Only written articles can be published to the help center');
+    // Publishing gives the article a stable address; an explicit slug replaces it.
+    let slug: string | null | undefined;
+    if (dto.slug) slug = await this.uniqueSlug(a.store_id, id, dto.title ?? a.title, dto.slug);
+    else if (dto.isPublic && !a.slug) slug = await this.uniqueSlug(a.store_id, id, dto.title ?? a.title);
     const contentChanged = (dto.title !== undefined && dto.title !== a.title) || (dto.body !== undefined && dto.body !== a.body);
     await this.db
       .updateTable('kb_articles')
@@ -169,6 +219,9 @@ export class KnowledgeService {
         ...(dto.title !== undefined && { title: dto.title.slice(0, 500) }),
         ...(dto.body !== undefined && { body: dto.body }),
         ...(dto.isActive !== undefined && { is_active: dto.isActive ? 1 : 0 }),
+        ...(dto.isPublic !== undefined && { is_public: dto.isPublic ? 1 : 0 }),
+        ...(slug !== undefined && { slug }),
+        ...(dto.category !== undefined && { category: dto.category?.trim() || null }),
         ...(contentChanged && { version: a.version + 1, indexed_at: null }),
         updated_at: new Date(),
       })
@@ -284,7 +337,7 @@ export class KnowledgeService {
    * has an embedding model and the chunks are indexed with it; otherwise
    * keyword overlap scoring (works for CJK via bigrams).
    */
-  async search(storeId: string, query: string, opts: { limit?: number; source?: KbSource } = {}): Promise<{ hits: KbHit[]; mode: 'embedding' | 'keyword'; tokens: number; model: string | null }> {
+  async search(storeId: string, query: string, opts: { limit?: number; source?: KbSource; publicOnly?: boolean } = {}): Promise<{ hits: KbHit[]; mode: 'embedding' | 'keyword'; tokens: number; model: string | null }> {
     const limit = opts.limit ?? 5;
     let q = this.db
       .selectFrom('kb_chunks')
@@ -293,6 +346,7 @@ export class KnowledgeService {
       .where('kb_chunks.store_id', '=', storeId)
       .where('kb_articles.is_active', '=', 1);
     if (opts.source) q = q.where('kb_articles.source', '=', opts.source);
+    if (opts.publicOnly) q = q.where('kb_articles.is_public', '=', 1);
     const chunks = await q.execute();
     if (!chunks.length || !query.trim()) return { hits: [], mode: 'keyword', tokens: 0, model: null };
     const cfg = await this.ai.config(storeId);

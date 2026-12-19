@@ -13,6 +13,11 @@ import { AiRunsService } from './runs.service.js';
 import { AccessService } from '../auth/access.service.js';
 import { INTENTS, MIN_CONFIDENCE, TIER_A_INTENTS } from './guardrails.js';
 
+class DraftArticleDto {
+  @ApiProperty() @IsString() storeId!: string;
+  @ApiProperty({ description: 'The question or search term to write about' }) @IsString() @MaxLength(500) topic!: string;
+}
+
 class EndpointDto {
   @ApiPropertyOptional({ enum: ['openai', 'anthropic'], description: 'openai = OpenAI-compatible API (default); anthropic = native Claude Messages API' }) @IsOptional() @IsIn(['openai', 'anthropic']) kind?: 'openai' | 'anthropic';
   @ApiProperty({ example: 'https://api.openai.com/v1' }) @IsString() @MaxLength(500) baseUrl: string;
@@ -157,6 +162,15 @@ export class AiController {
   async discardDraft(@CurrentActor() actor: Actor, @Param('id') id: string, @Param('draftId') draftId: string) {
     await this.access.conversation(actor, id);
     await this.pipeline.discardDraft(id, draftId);
+  }
+
+  /** A draft help article for a question (knowledge gap, search with no results); not saved. */
+  @Post('knowledge/draft-article')
+  @HttpCode(200)
+  @RequirePermissions('kb.write')
+  async draftArticle(@CurrentActor() actor: Actor, @Body() dto: DraftArticleDto) {
+    this.access.assertStore(actor, dto.storeId);
+    return this.ai.draftArticle(dto.storeId, dto.topic);
   }
 
   @Post('conversations/:id/translate')

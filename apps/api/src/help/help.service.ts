@@ -21,6 +21,23 @@ export interface HelpCenterSettings {
 export const DEFAULT_HELP_CENTER: HelpCenterSettings = { enabled: false, title: '', intro: '', color: '#4f46e5', contactUrl: '' };
 
 export type HelpSource = 'help' | 'widget';
+/**
+ * A search term worth keeping for the report, or null. Terms that look like
+ * personal data (an email address, an order or phone number) are dropped.
+ */
+export function missTerm(q: string): string | null {
+  const term = q.toLowerCase().replace(/\s+/g, ' ').trim().slice(0, 100);
+  if (term.length < 2) return null;
+  if (/@|\d{5,}|#\d+|https?:/.test(term)) return null;
+  return term;
+}
+
+/** Crawlers, link previews and uptime checks: not readers. */
+export function isBot(userAgent: string | undefined): boolean {
+  if (!userAgent) return true;
+  return /bot|crawl|spider|slurp|preview|fetch|monitor|uptime|headless|lighthouse|facebookexternalhit|embedly|curl|wget|python-requests|go-http-client|httpclient|axios|node-fetch|scrapy/i.test(userAgent);
+}
+
 export type HelpCounter = 'views' | 'helpful' | 'unhelpful' | 'searches' | 'deflections';
 
 const HELP_SLUG_RE = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/;
@@ -200,6 +217,22 @@ export class HelpCenterService {
       .execute();
   }
 
+  /** Count a search that found nothing (term only). */
+  async recordMiss(storeId: string, q: string, now = new Date()) {
+    const term = missTerm(q);
+    if (!term) return;
+    await this.db
+      .insertInto('help_search_misses')
+      .values({ store_id: storeId, day: day(now), term, searches: 1 })
+      .onDuplicateKeyUpdate({ searches: sql`searches + 1` })
+      .execute();
+  }
+
+  /** Every published article, for the sitemap. */
+  async sitemap(storeId: string) {
+    return this.published(storeId).select(['slug', 'updated_at']).orderBy('updated_at', 'desc').limit(5000).execute();
+  }
+
   /** Help center report: totals, by source, per article (with helpfulness), for a date range. */
   async report(storeIds: string[] | null, storeId: string | undefined, from: Date, to: Date) {
     let q = this.db.selectFrom('help_stats').where('day', '>=', day(from)).where('day', '<=', day(to));
@@ -224,11 +257,22 @@ export class HelpCenterService {
         .limit(50)
         .execute(),
     ]);
+    let mq = this.db.selectFrom('help_search_misses').where('day', '>=', day(from)).where('day', '<=', day(to));
+    if (storeId) mq = mq.where('store_id', '=', storeId);
+    else if (storeIds) mq = mq.where('store_id', 'in', storeIds.length ? storeIds : ['-']);
+    const misses = await mq
+      .select((eb) => ['term', 'store_id', eb.fn.sum<number>('searches').as('searches'), eb.fn.max('day').as('lastDay')])
+      .groupBy(['store_id', 'term'])
+      .orderBy(sql`SUM(searches)`, 'desc')
+      .limit(30)
+      .execute();
     const ids = byArticle.map((r: any) => r.article_id as string);
     const titles = ids.length ? await this.db.selectFrom('kb_articles').select(['id', 'title', 'store_id']).where('id', 'in', ids).execute() : [];
     return {
       totals: num(total),
       bySource: Object.fromEntries(bySource.map((r: any) => [r.source, num(r)])),
+      /** Searches that found nothing: what to write next. */
+      misses: misses.map((m) => ({ term: m.term, storeId: m.store_id, searches: Number(m.searches), lastDay: m.lastDay })),
       articles: byArticle.map((r: any) => {
         const n = num(r);
         const votes = n.helpful + n.unhelpful;

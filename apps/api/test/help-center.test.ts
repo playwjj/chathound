@@ -4,6 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { excerpt, renderMarkdown } from '../src/help/markdown.js';
 import { slugify } from '../src/knowledge/knowledge.service.js';
 import { Client, drain, resetDatabase, startApp, testEnv } from './helpers.js';
+import { installFakes } from './fakes.js';
 
 testEnv();
 
@@ -40,6 +41,8 @@ describe('public help center and widget self-service', () => {
 
   before(async () => {
     await resetDatabase();
+    const { external } = await import('../src/common/http.js');
+    external.fetch = installFakes();
     ({ app, base } = await startApp());
     c = new Client(base);
     await c.login('admin', 'Kestrel7413');
@@ -148,5 +151,46 @@ describe('public help center and widget self-service', () => {
     await c.patch(`/v1/channels/${widget.id}`, { settings: { articleSuggestions: false } });
     assert.equal((await w.get(`/v1/widget/${widget.publicKey}/config`)).body.articles, false);
     assert.equal((await w.get(`/v1/widget/${widget.publicKey}/articles`)).status, 404);
+  });
+
+  it('records searches that find nothing (term only, no personal data) and skips bots', async () => {
+    const pub = new Client(base);
+    await pub.get('/help/hound?q=Gift%20Cards');
+    await pub.get('/help/hound?q=gift%20cards');
+    await pub.get('/help/hound?q=ann%40example.com');
+    await pub.get('/help/hound?q=order%20123456789');
+    await pub.get('/help/hound?q=refund');
+    const botUa = { 'user-agent': 'Mozilla/5.0 (compatible; Googlebot/2.1)' };
+    await pub.req('GET', '/help/hound?q=warranty', undefined, botUa);
+    const before = (await c.get(`/v1/help-center/report?storeId=${storeId}`)).body;
+    await pub.req('GET', '/help/hound/a/returns-and-exchanges', undefined, botUa);
+    const report = (await c.get(`/v1/help-center/report?storeId=${storeId}`)).body;
+    assert.deepEqual(report.misses.map((m: any) => [m.term, m.searches]), [['gift cards', 2]]);
+    assert.equal(report.totals.views, before.totals.views, 'bot views are not counted');
+  });
+
+  it('serves a sitemap, canonical links and article JSON-LD', async () => {
+    const pub = new Client(base);
+    const map = await pub.get('/help/hound/sitemap.xml');
+    assert.equal(map.status, 200);
+    assert.match(map.headers['content-type'], /xml/);
+    assert.match(map.body, /<loc>http:\/\/[^<]+\/help\/hound\/a\/returns-and-exchanges<\/loc><lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/);
+    assert.doesNotMatch(map.body, /escalation/);
+    const page = (await pub.get('/help/hound/a/returns-and-exchanges')).body;
+    assert.match(page, /<link rel="canonical" href="http:\/\/[^"]+\/help\/hound\/a\/returns-and-exchanges">/);
+    const ld = JSON.parse(/<script type="application\/ld\+json">([^<]+)<\/script>/.exec(page)![1]!);
+    assert.equal(ld['@graph'][0].headline, 'Returns and exchanges');
+    assert.match((await pub.get('/help/hound?q=x')).body, /noindex/);
+  });
+
+  it('drafts an article from a question with AI, grounded in the knowledge base, without saving it', async () => {
+    assert.equal((await c.post('/v1/knowledge/draft-article', { storeId, topic: 'gift cards' })).status, 422, 'needs AI');
+    await c.patch(`/v1/stores/${storeId}/ai-settings`, { enabled: true, main: { baseUrl: 'https://llm.test/v1', apiKey: 'sk-test-1', model: 'main-model' } });
+    const count = (await c.get(`/v1/kb/articles?storeId=${storeId}`)).body.total;
+    const d = await c.post('/v1/knowledge/draft-article', { storeId, topic: 'gift cards' });
+    assert.equal(d.status, 200, JSON.stringify(d.body));
+    assert.equal(d.body.title, 'About gift cards');
+    assert.match(d.body.body, /## gift cards/);
+    assert.equal((await c.get(`/v1/kb/articles?storeId=${storeId}`)).body.total, count, 'nothing saved');
   });
 });

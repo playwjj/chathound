@@ -409,6 +409,13 @@ export interface AttributeIndexTable {
   value_num: number | null;
 }
 
+export interface HelpSearchMissesTable {
+  store_id: string;
+  day: string;
+  term: string;
+  searches: Generated<number>;
+}
+
 export interface HelpStatsTable {
   store_id: string;
   article_id: Generated<string>;
@@ -546,6 +553,7 @@ export interface DB {
   kb_articles: KbArticlesTable;
   kb_chunks: KbChunksTable;
   help_stats: HelpStatsTable;
+  help_search_misses: HelpSearchMissesTable;
   attribute_definitions: AttributeDefinitionsTable;
   attribute_index: AttributeIndexTable;
   ai_runs: AiRunsTable;

@@ -121,6 +121,12 @@ function model(path: string, body: any) {
     return answer(JSON.stringify({ intent, confidence, language: zh ? 'zh-CN' : 'en', orderNumbers }));
   }
   if (sys.startsWith('Reply with the single word')) return answer('OK');
+  if (sys.startsWith('You write help center articles')) {
+    const user = String(body.messages.at(-1)?.content ?? '');
+    const topic = /<topic>\n([\s\S]*?)\n<\/topic>/.exec(user)?.[1] ?? '';
+    const hasSources = !user.includes('(none)');
+    return answer(JSON.stringify({ title: `About ${topic}`, body: hasSources ? `## ${topic}\n\nSee our policy.` : `## ${topic}\n\n[TODO: details]` }));
+  }
   if (sys.startsWith('You edit')) {
     const raw = String(body.messages.at(-1)?.content ?? '').replace(/<\/?reply>/g, '').trim();
     return answer(`Edited (${/Make it shorter/.test(sys) ? 'shorter' : /formal/.test(sys) ? 'formal' : 'other'}): ${raw}`);

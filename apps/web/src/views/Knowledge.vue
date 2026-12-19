@@ -23,6 +23,29 @@ const published = ref('');
 const help = ref<{ enabled: boolean; url: string | null } | null>(null);
 const categories = ref<string[]>([]);
 const testQ = ref('');
+/** Started from a gap or a search with no results: the question to draft from. */
+const draftTopic = ref('');
+const drafting = ref(false);
+async function draftWithAi() {
+  const topic = (form.title || draftTopic.value).trim();
+  if (!topic) return;
+  if (form.body.trim()) {
+    const ok = await ElMessageBox.confirm(t('Replace the current text with an AI draft?'), { type: 'warning' }).catch(() => false);
+    if (!ok) return;
+  }
+  drafting.value = true;
+  try {
+    const d = await api.post<{ title: string; body: string; sources: string[]; todo: number }>('/knowledge/draft-article', { storeId: session.storeId, topic });
+    form.title = d.title;
+    form.body = d.body;
+    form.isPublic = false;
+    ElMessage({ type: d.todo ? 'warning' : 'success', message: d.todo ? t('Draft ready: fill in the {n} [TODO] places before publishing.', { n: d.todo }) : t('Draft ready: check it before publishing.') });
+  } catch (e) {
+    ElMessage.error(errorText(e));
+  } finally {
+    drafting.value = false;
+  }
+}
 const testHits = ref<any[] | null>(null);
 
 async function load() {
@@ -37,6 +60,7 @@ onMounted(async () => {
   if (route.query.new) {
     edit();
     form.title = String(route.query.title ?? '');
+    draftTopic.value = form.title;
     form.body = '';
     void router.replace({ query: {} });
   }
@@ -172,7 +196,13 @@ async function test() {
     <el-dialog :model-value="!!editing" :title="editing?.id ? t('Edit article') : t('New article')" width="720px" @close="editing = null">
       <el-form label-position="top">
         <el-form-item :label="t('Title')"><el-input v-model="form.title" /></el-form-item>
-        <el-form-item :label="t('Content (Markdown)')"><el-input v-model="form.body" type="textarea" :rows="14" /></el-form-item>
+        <el-form-item :label="t('Content (Markdown)')">
+          <el-input v-model="form.body" type="textarea" :rows="14" />
+          <div v-if="can('kb.write') && !editing?.source" class="row" style="margin-top: 6px; gap: 8px">
+            <el-button size="small" :loading="drafting" :disabled="!form.title.trim()" @click="draftWithAi">✨ {{ t('Draft with AI') }}</el-button>
+            <span class="muted small">{{ t('Written from your knowledge base; missing facts are marked [TODO]. Nothing is published until you tick Publish and save.') }}</span>
+          </div>
+        </el-form-item>
         <el-form-item><el-checkbox v-model="form.isActive">{{ t('Active: the AI may use this article') }}</el-checkbox></el-form-item>
         <template v-if="canPublish">
           <el-form-item>

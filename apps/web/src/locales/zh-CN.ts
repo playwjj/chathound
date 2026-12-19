@@ -815,5 +815,13 @@ const zhCN: Record<string, string> = {
   "Other platforms: sign \"<lowercased email>:<expires>\" with HMAC-SHA256 on your server and set window.ChatHoundSettings = { identity: { email, expires, identifierHash } } before the snippet. Signatures may be valid for up to 31 days.": "其他平台：在服务器上用 HMAC-SHA256 对 \"<小写邮箱>:<过期时间>\" 签名，并在代码之前设置 window.ChatHoundSettings = { identity: { email, expires, identifierHash } }。签名最长有效 31 天。",
   "Visitors can fill it in": "访客可填写",
   "Shown in the chat's contact form and accepted from the store page. Visitors cannot change other attributes.": "显示在聊天联系表单中，也接受店铺页面传入。访客不能修改其他属性。",
+  "Searches with no results": "无结果的搜索",
+  "What visitors looked for on the help center and did not find (last 30 days). Only the words are kept; terms that look like an email address or an order number are dropped.": "访客在帮助中心搜索但未找到的内容（近 30 天）。仅保存搜索词；像邮箱或订单号的词会被丢弃。",
+  "None in this period.": "此期间没有。",
+  "Replace the current text with an AI draft?": "用 AI 草稿替换当前内容？",
+  "Draft ready: fill in the {n} [TODO] places before publishing.": "草稿已生成：发布前请补全 {n} 处 [TODO]。",
+  "Draft ready: check it before publishing.": "草稿已生成：发布前请检查。",
+  "Draft with AI": "AI 起草",
+  "Written from your knowledge base; missing facts are marked [TODO]. Nothing is published until you tick Publish and save.": "根据你的知识库撰写；缺失的信息标记为 [TODO]。勾选发布并保存之前不会公开。",
 };
 export default zhCN;

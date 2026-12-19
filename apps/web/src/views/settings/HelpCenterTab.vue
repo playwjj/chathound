@@ -102,10 +102,21 @@ const pct = (v: number | null) => (v == null ? '—' : `${Math.round(v * 100)}%`
       </el-table>
       <p class="muted small" style="margin-bottom: 0">{{ t('“Chats avoided” counts visitors who answered “yes, this solved it” on an article in the chat widget.') }}</p>
     </div>
+    <div v-if="report" class="card misses" style="margin-top: 16px">
+      <h3 style="margin-top: 0">{{ t('Searches with no results') }}</h3>
+      <p class="muted small">{{ t('What visitors looked for on the help center and did not find (last 30 days). Only the words are kept; terms that look like an email address or an order number are dropped.') }}</p>
+      <div v-if="!report.misses?.length" class="muted small">{{ t('None in this period.') }}</div>
+      <div v-for="m in report.misses" :key="m.storeId + m.term" class="miss">
+        <span class="grow">{{ m.term }}</span>
+        <span class="muted small">{{ t('{n} times', { n: m.searches }) }}</span>
+        <el-button v-if="can('kb.write')" size="small" type="primary" plain @click="router.push({ path: '/knowledge', query: { new: '1', title: m.term } })">{{ t('Write an article') }}</el-button>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
+.miss { display: flex; gap: 10px; align-items: center; padding: 6px 0; border-top: 1px solid var(--el-border-color-lighter); }
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; }
 .stats > div { display: flex; flex-direction: column; gap: 2px; }
 .stats b { font-size: 22px; }

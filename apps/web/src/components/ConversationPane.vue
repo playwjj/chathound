@@ -189,6 +189,11 @@ async function useMacro(id: string) {
   }
 }
 
+/** From the copilot card: append to the reply box. */
+function insertText(s: string) {
+  text.value = text.value && !/\s$/.test(text.value) ? `${text.value} ${s}` : text.value + s;
+}
+
 async function upload(e: Event) {
   const input = e.target as HTMLInputElement;
   for (const file of Array.from(input.files ?? [])) {
@@ -424,7 +429,7 @@ const sandboxDoc = (html: string) => `<base target="_blank"><style>body{font-fam
         </div>
       </div>
     </div>
-    <ContactPanel :conversation="conv" @changed="load(false); emit('changed')" />
+    <ContactPanel :conversation="conv" @changed="load(false); emit('changed')" @insert-macro="useMacro" @insert-text="insertText" />
     <AiRunDrawer :id="runId" @close="runId = null" />
     <el-dialog v-model="mergeOpen" :title="t('Merge into another conversation…')" width="460px">
       <p class="muted small">{{ t('This conversation\'s messages move into the one you pick; this one is removed. Only conversations of the same customer can be merged.') }}</p>

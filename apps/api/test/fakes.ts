@@ -228,8 +228,9 @@ function tracking(url: string, init: RequestInit, body: any) {
           {
             number,
             track_info: {
-              latest_status: { status: number.endsWith('D') ? 'Delivered' : 'InTransit' },
-              latest_event: { time_iso: '2026-12-18T09:30:00+01:00', description: 'Departed sort facility', location: 'Leipzig, DE' },
+              latest_status: { status: number.endsWith('D') ? 'Delivered' : number.endsWith('X') ? 'Exception' : 'InTransit' },
+              // Numbers starting with OLD last moved ten days ago; others an hour ago.
+              latest_event: { time_iso: new Date(Date.now() - (number.startsWith('OLD') ? 10 * 86400_000 : 3600_000)).toISOString(), description: 'Departed sort facility', location: 'Leipzig, DE' },
               time_metrics: { estimated_delivery_date: { from: '2026-12-21T00:00:00Z', to: null } },
             },
           },

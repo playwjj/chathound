@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import CopilotCard from './CopilotCard.vue';
 import { onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage, ElMessageBox } from 'element-plus';
@@ -10,7 +11,7 @@ import { dateTime, money, timeAgo, usd } from '../format';
 import AttributeList, { type AttributeDef } from './AttributeList.vue';
 
 const props = defineProps<{ conversation: any }>();
-const emit = defineEmits<{ changed: [] }>();
+const emit = defineEmits<{ changed: []; insertMacro: [id: string]; insertText: [text: string] }>();
 const router = useRouter();
 
 const customer = ref<any>(null);
@@ -173,6 +174,7 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
         <div v-for="i in customer.identities.filter((x: any) => x.kind === 'email_claim')" :key="i.value" class="muted small">{{ t('Left email (unverified)') }}: {{ i.value }}</div>
       </div>
 
+      <CopilotCard :conversation-id="conversation.id" :last-message-at="conversation.lastMessageAt" @insert-macro="emit('insertMacro', $event)" @insert-text="emit('insertText', $event)" />
       <el-collapse v-model="open">
         <el-collapse-item :title="t('Conversation')" name="conv">
           <div class="kv"><span>{{ t('Priority') }}</span>

@@ -37,6 +37,7 @@ import { ShipmentsController } from './commerce/shipments.controller.js';
 import { ShipmentService } from './commerce/shipments.js';
 import { CopilotController } from './copilot/copilot.controller.js';
 import { CopilotService } from './copilot/copilot.service.js';
+import { LiveReportService } from './reports/live.js';
 
 export const FEATURE_MODULES: any[] = [];
 export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, AiController, KnowledgeController, AutomationController, WidgetController, WebhooksController, CsatController, ReportsController, ImportsController, HealthController, MetricsController, WidgetHelpController, HelpCenterController, AttributesController, AttributeValuesController, ShipmentsController, CopilotController];
@@ -45,6 +46,7 @@ export const FEATURE_PROVIDERS: any[] = [
   CommerceService,
   ShipmentService,
   CopilotService,
+  LiveReportService,
   AiSettingsService,
   AiRunsService,
   AiService,

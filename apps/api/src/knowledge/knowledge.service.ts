@@ -348,7 +348,7 @@ export class KnowledgeService {
    * has an embedding model and the chunks are indexed with it; otherwise
    * keyword overlap scoring (works for CJK via bigrams).
    */
-  async search(storeId: string, query: string, opts: { limit?: number; source?: KbSource; publicOnly?: boolean } = {}): Promise<{ hits: KbHit[]; mode: 'embedding' | 'keyword'; tokens: number; model: string | null }> {
+  async search(storeId: string, query: string, opts: { limit?: number; source?: KbSource; publicOnly?: boolean; keywordOnly?: boolean } = {}): Promise<{ hits: KbHit[]; mode: 'embedding' | 'keyword'; tokens: number; model: string | null }> {
     const limit = opts.limit ?? 5;
     let q = this.db
       .selectFrom('kb_chunks')
@@ -360,7 +360,6 @@ export class KnowledgeService {
     if (opts.publicOnly) q = q.where('kb_articles.is_public', '=', 1);
     const chunks = await q.execute();
     if (!chunks.length || !query.trim()) return { hits: [], mode: 'keyword', tokens: 0, model: null };
-    const cfg = await this.ai.config(storeId);
     const toHit = (c: (typeof chunks)[number], score: number): KbHit => ({
       sourceId: `kb:${c.id}`,
       articleId: c.article_id,
@@ -385,10 +384,12 @@ export class KnowledgeService {
       const best = Math.max(0, ...scored.map((x) => x.s));
       return scored.map((x) => ({ c: x.c, s: best ? x.s / best : 0 }));
     };
-    const model = cfg.embedding?.model;
+    // keywordOnly: callers that promise "no model call" (the Copilot panel) never embed the query.
+    const cfg = opts.keywordOnly ? null : await this.ai.config(storeId);
+    const model = cfg?.embedding?.model;
     const stored = model ? await this.vectors(storeId, model) : new Map<string, { v: Float32Array; norm: number }>();
     const embedded = chunks.filter((c) => stored.has(c.id));
-    if (cfg.embedding && embedded.length && !(await this.ai.spend(storeId)).exceeded) {
+    if (cfg?.embedding && embedded.length && !(await this.ai.spend(storeId)).exceeded) {
       try {
         // Query path: short timeout, no retries — a hung embedding endpoint must
         // degrade to keyword search in seconds, not block for ~3×60s. Indexing

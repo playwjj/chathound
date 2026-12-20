@@ -56,7 +56,14 @@ describe('live dashboard', () => {
     await c.patch(`/v1/conversations/${b}`, { assigneeId: me.id });
     const db = app.get(DATABASE);
     await db.updateTable('conversations').set({ sla_due_at: new Date(Date.now() + 10 * 60_000), sla_breached_at: null }).where('id', '=', d).execute();
-    await db.updateTable('conversations').set({ sla_breached_at: new Date(), needs_human: 1 }).where('id', '=', b).execute();
+    // b: overdue but not stamped by the SLA job yet; a: breached earlier and answered since (stamp stays, nothing due).
+    await db.updateTable('conversations').set({ sla_due_at: new Date(Date.now() - 60_000), sla_breached_at: null, needs_human: 1 }).where('id', '=', b).execute();
+    await db.updateTable('conversations').set({ sla_due_at: null, sla_breached_at: new Date() }).where('id', '=', a).execute();
+    // System messages (survey invitations) are not replies.
+    await db
+      .insertInto('messages')
+      .values({ id: newId(), conversation_id: a, kind: 'message', direction: 'out', sender_type: 'system', sender_id: null, sender_name: null, body_text: 'How did we do?', body_html: null, status: 'sent', error: null, ai_run_id: null, mentions: null, email_message_id: null, email_in_reply_to: null, email_references: null, original_text: null, created_at: new Date(), updated_at: new Date() })
+      .execute();
     await db
       .insertInto('messages')
       .values({ id: newId(), conversation_id: d, kind: 'message', direction: 'out', sender_type: 'ai_auto', sender_id: null, sender_name: 'AI', body_text: 'Auto', body_html: null, status: 'sent', error: null, ai_run_id: null, mentions: null, email_message_id: null, email_in_reply_to: null, email_references: null, original_text: null, created_at: new Date(), updated_at: new Date() })
@@ -80,6 +87,8 @@ describe('live dashboard', () => {
     assert.equal(mine.active, true);
     assert.equal(mine.open, 1);
     assert.equal(mine.repliesToday, 1);
+    assert.equal(l.today.agentReplies, l.agents.reduce((s: number, x: any) => s + x.repliesToday, 0), 'agent replies add up per agent');
+    assert.equal(l.timezone, 'UTC');
   });
 
   it('needs reports.read and respects store access', async () => {

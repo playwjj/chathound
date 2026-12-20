@@ -16,6 +16,7 @@ export type AlertKind =
   | 'not_shipped'
   | 'order_cancelled'
   | 'order_refunded'
+  | 'order_partially_refunded'
   | 'repeat_contact'
   | 'low_csat'
   | 'sla_due'
@@ -106,6 +107,7 @@ export class CopilotService {
         continue;
       }
       if (o.financialStatus === 'refunded') alerts.push({ kind: 'order_refunded', severity: 'info', orderNumber: n, data: {} });
+      else if (o.financialStatus === 'partially_refunded') alerts.push({ kind: 'order_partially_refunded', severity: 'info', orderNumber: n, data: {} });
       const shipped = o.tracking.some((t) => t.number) || o.fulfillmentStatus === 'fulfilled';
       const age = o.placedAt ? Math.floor((now.getTime() - new Date(o.placedAt).getTime()) / DAY) : 0;
       if (!shipped && age >= 3) alerts.push({ kind: 'not_shipped', severity: 'warning', orderNumber: n, data: { days: age } });
@@ -145,10 +147,12 @@ export class CopilotService {
       .limit(1)
       .executeTakeFirst();
     if (csat && csat.rating !== null && csat.rating <= 2) out.push({ kind: 'low_csat', severity: 'info', data: { rating: csat.rating } });
-    if (conv.status !== 'resolved' && conv.sla_breached_at) out.push({ kind: 'sla_breached', severity: 'warning', data: {} });
-    else if (conv.status !== 'resolved' && conv.sla_due_at) {
-      const mins = Math.round((new Date(conv.sla_due_at).getTime() - now.getTime()) / 60_000);
-      if (mins >= 0 && mins <= 30) out.push({ kind: 'sla_due', severity: 'warning', data: { minutes: mins } });
+    // sla_due_at is set while a reply is owed; once it has passed the SLA is breached, stamped or not
+    // (sla_breached_at is the last breach and stays set after the reply).
+    if (conv.status !== 'resolved' && conv.sla_due_at) {
+      const ms = new Date(conv.sla_due_at).getTime() - now.getTime();
+      if (ms <= 0) out.push({ kind: 'sla_breached', severity: 'warning', data: {} });
+      else if (ms <= 30 * 60_000) out.push({ kind: 'sla_due', severity: 'warning', data: { minutes: Math.ceil(ms / 60_000) } });
     }
     return out;
   }
@@ -172,7 +176,7 @@ export class CopilotService {
 
   private async articles(storeId: string, message: string) {
     if (message.trim().length < 4) return [];
-    const { hits } = await this.knowledge.search(storeId, message, { limit: 8 }).catch(() => ({ hits: [] as Array<{ articleId: string; source: string }> }));
+    const { hits } = await this.knowledge.search(storeId, message, { limit: 8, keywordOnly: true }).catch(() => ({ hits: [] as Array<{ articleId: string; source: string }> }));
     const ids = [...new Set(hits.filter((h) => h.source !== 'product').map((h) => h.articleId))].slice(0, 3);
     if (!ids.length) return [];
     // The keyword fallback can return loosely related articles: keep those sharing a title word or two body words.

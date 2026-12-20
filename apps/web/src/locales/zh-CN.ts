@@ -845,6 +845,7 @@ const zhCN: Record<string, string> = {
   "copilot.not_shipped": "订单 {order} 下单 {days} 天仍未发货。",
   "copilot.order_cancelled": "订单 {order} 已取消。",
   "copilot.order_refunded": "订单 {order} 已退款。",
+  "copilot.order_partially_refunded": "订单 {order} 已部分退款。",
   "copilot.repeat_contact": "这位顾客 7 天内已来信 {count} 次。",
   "copilot.low_csat": "上次评分 {rating}/5。",
   "copilot.sla_due": "首次响应 {minutes} 分钟后到期。",

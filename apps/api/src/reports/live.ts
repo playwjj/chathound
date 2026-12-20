@@ -34,8 +34,11 @@ export class LiveReportService {
   async live(scope: { storeId?: string; storeIds?: string[] }, now = new Date()) {
     const stores = scope.storeId ? [scope.storeId] : scope.storeIds;
     const inScope = <T extends { where: (...a: any[]) => T }>(q: T, col = 'conversations.store_id'): T => (stores ? q.where(col, 'in', stores.length ? stores : ['-']) : q);
-    let tz = 'UTC';
-    if (scope.storeId) tz = (await this.db.selectFrom('stores').select('timezone').where('id', '=', scope.storeId).executeTakeFirst())?.timezone ?? 'UTC';
+    // "Today" in the stores' time zone; several stores in different zones fall back to UTC (the page says which).
+    let zq = this.db.selectFrom('stores').select('timezone').distinct();
+    if (stores) zq = zq.where('id', 'in', stores.length ? stores : ['-']);
+    const zones = (await zq.limit(2).execute()).map((z) => z.timezone).filter(Boolean);
+    const tz = zones.length === 1 ? zones[0]! : 'UTC';
     const since = startOfDay(tz, now);
 
     const convs = () => inScope(this.db.selectFrom('conversations'));
@@ -51,8 +54,10 @@ export class LiveReportService {
         .where('last_customer_message_at', 'is not', null)
         .whereRef('last_customer_message_at', '>=', 'last_message_at')
         .executeTakeFirstOrThrow(),
-      count(convs().where('status', 'in', OPEN).where('sla_breached_at', 'is not', null)),
-      count(convs().where('status', 'in', OPEN).where('sla_breached_at', 'is', null).where('sla_due_at', '>=', now).where('sla_due_at', '<=', new Date(now.getTime() + 30 * 60_000))),
+      // Overdue now: a reply is due and the time has passed (whether or not the SLA job has stamped it yet).
+      // sla_breached_at alone is the last breach and stays set after the conversation is answered.
+      count(convs().where('status', 'in', OPEN).where('sla_due_at', 'is not', null).where('sla_due_at', '<=', now)),
+      count(convs().where('status', 'in', OPEN).where('sla_due_at', '>', now).where('sla_due_at', '<=', new Date(now.getTime() + 30 * 60_000))),
       count(convs().where('created_at', '>=', since)),
       count(convs().where('status', '=', 'resolved').where('resolved_at', '>=', since)),
       convs().select(['created_at', 'first_response_at']).where('created_at', '>=', since).where('first_response_at', 'is not', null).limit(5000).execute(),
@@ -63,6 +68,9 @@ export class LiveReportService {
       .where('messages.created_at', '>=', since)
       .where('messages.direction', '=', 'out')
       .where('messages.kind', '=', 'message')
+      // Replies only: system messages (survey invitations and the like) are not replies.
+      // ai_assisted is an AI draft a person sent, so it counts as that person's reply.
+      .where('messages.sender_type', 'in', ['agent', 'ai_assisted', 'ai_auto'])
       .groupBy(['messages.sender_type', 'messages.sender_id'])
       .execute();
     const aiAuto = replies.filter((r) => r.sender_type === 'ai_auto').reduce((s, r) => s + Number(r.n), 0);

@@ -2,6 +2,21 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
+## 2.2.1 — 2026-12-20
+
+Fixes from the 2.2.0 acceptance run.
+
+- **Copilot really makes no model call**: its article suggestions now always use keyword search. Before, a store with an embedding model sent one unrecorded embedding request each time the panel opened.
+- **SLA "breached" means overdue now**: Copilot and the Live dashboard count a conversation as breached as soon as its reply is past due, even before the SLA job marks it. A conversation that breached earlier and has been answered since no longer shows as breached.
+- **Live dashboard numbers add up**: system messages such as survey invitations are no longer counted as agent replies, so "agent replies" equals the sum of the agents' replies and the AI share is no longer too low. Replies a person sent from an AI draft count as that person's. With several stores in one time zone, "today" uses that zone; stores in different zones fall back to UTC, and the page says so.
+- **Push for repeat messages**: a new customer message in a conversation that already has an unread notification is pushed again if the previous one is at least a minute old. Bursts of messages still give one notification. Push notifications now show only what happened and the conversation number, without colleagues' names.
+- Push subscriptions are accepted only for the push services' own hosts (FCM, Mozilla autopush, Apple, Windows WNS), not any address under those companies' domains.
+- The Watching and Mentions counts match their folders (open conversations). Deactivated agents no longer join a conversation when @mentioned.
+- Copilot flags partly refunded orders.
+- Page-specific chat greetings are chosen again each time the chat opens, so single-page stores get the right greeting after navigating.
+
+Upgrading: no migrations, nothing to configure. Current Chrome, Edge, Firefox and Safari all use the listed hosts; a device registered at any other address is dropped at its next notification and has to turn push on again.
+
 ## 2.2.0 — 2026-12-19
 
 The agent's workbench: less looking things up, less waiting, fewer misses.

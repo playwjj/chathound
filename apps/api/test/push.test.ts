@@ -14,7 +14,7 @@ describe('push endpoint check', () => {
     assert.ok(isPushEndpoint('https://updates.push.services.mozilla.com/wpush/v2/x'));
     assert.ok(isPushEndpoint('https://web.push.apple.com/QG'));
     assert.ok(isPushEndpoint('https://wns2-par02p.notify.windows.com/w/?token=x'));
-    for (const bad of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://evil.test/fcm.googleapis.com', 'https://fcm.googleapis.com.evil.test/x', 'https://u:p@fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'nonsense'])
+    for (const bad of ['http://fcm.googleapis.com/x', 'https://127.0.0.1/x', 'https://evil.test/fcm.googleapis.com', 'https://fcm.googleapis.com.evil.test/x', 'https://u:p@fcm.googleapis.com/x', 'https://fcm.googleapis.com:8443/x', 'https://storage.googleapis.com/bucket/x', 'https://evil.mozilla.com/x', 'https://push.apple.com.evil.test/x', 'nonsense'])
       assert.equal(isPushEndpoint(bad), false, bad);
   });
 });
@@ -95,6 +95,33 @@ describe('console push', () => {
     await pia.patch(`/v1/conversations/${r.body.conversationId}`, { assigneeId: me.id });
     for (let i = 0; i < 20 && (await c.get('/v1/push')).body.devices; i++) await new Promise((res) => setTimeout(res, 50));
     assert.equal((await c.get('/v1/push')).body.devices, 0);
+  });
+
+  it('pushes a folded new message again once the previous one is a minute old, never with names', async () => {
+    answer = 201;
+    sent.length = 0;
+    await c.post('/v1/push/subscriptions', { endpoint, keys });
+    const email = (await c.post(`/v1/stores/${storeId}/channels`, { kind: 'email', name: 'Mail 2', settings: { address: 'help2@push.test' } })).body;
+    const mail = async (n: number) => {
+      const r = await new Client(base).req('POST', `/v1/inbound/email/${email.publicKey}`, rawEmail({ from: 'yan@example.com', to: 'help2@push.test', subject: 'Folding', text: `Message ${n}`, messageId: `<fold${n}@x.test>`, ...(n > 1 && { inReplyTo: '<fold1@x.test>', references: '<fold1@x.test>' }) }), {
+        'content-type': 'message/rfc822',
+        authorization: `Bearer ${email.inboundSecret}`,
+      });
+      await drain(app);
+      await new Promise((res) => setTimeout(res, 300));
+      return r.body.conversationId as string;
+    };
+    const conv = await mail(1);
+    await c.patch(`/v1/conversations/${conv}`, { assigneeId: me.id });
+    await new Promise((res) => setTimeout(res, 200));
+    sent.length = 0;
+    await mail(2);
+    assert.equal(sent.length, 1, 'first new message');
+    await mail(3);
+    assert.equal(sent.length, 1, 'a burst is folded without another push');
+    await app.get(DATABASE).updateTable('notifications').set({ created_at: new Date(Date.now() - 2 * 60_000) }).where('user_id', '=', me.id).where('conversation_id', '=', conv).execute();
+    await mail(4);
+    assert.equal(sent.length, 2, 'pushed again after a quiet minute');
   });
 
   it('unsubscribes', async () => {

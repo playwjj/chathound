@@ -325,12 +325,13 @@ export class ConversationsService {
       count(base.where('assignee_id', '=', actor.userId ?? '-').where('status', 'in', ['open', 'pending'])),
       count(base.where('assignee_id', 'is', null).where('status', '=', 'open')),
       count(base.where('needs_human', '=', 1).where('status', 'in', ['open', 'pending'])),
+      // Mentions and Watching count what their folders list: open conversations.
       count(
         base
-          .where('status', 'in', ['open', 'pending'])
+          .where('status', '=', 'open')
           .where('id', 'in', this.db.selectFrom('messages').select('conversation_id').where('kind', '=', 'note').where('mentions', 'like', `%"${(actor.userId ?? '-').replace(/[^A-Z0-9]/gi, '')}"%`)),
       ),
-      count(base.where('status', 'in', ['open', 'pending']).where('id', 'in', this.db.selectFrom('conversation_participants').select('conversation_id').where('user_id', '=', actor.userId ?? '-'))),
+      count(base.where('status', '=', 'open').where('id', 'in', this.db.selectFrom('conversation_participants').select('conversation_id').where('user_id', '=', actor.userId ?? '-'))),
     ]);
     return {
       mentions: Number(mentions.n),

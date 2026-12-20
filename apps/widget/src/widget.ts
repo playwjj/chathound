@@ -546,6 +546,17 @@ export class Widget {
 
   // ---------------------------------------------------------------- open / close
 
+  /** Single-page stores change the path without reloading: pick the page's greeting again on each open. */
+  private syncGreeting(): void {
+    const greeting = greetingFor(this.cfg.greetingRules, location.pathname, this.cfg.greeting);
+    if (this.greetEl && (this.greetEl.textContent ?? '') === greeting) return;
+    const next = greeting ? this.bubble('bot', null, greeting) : null;
+    if (this.greetEl && next) this.greetEl.replaceWith(next);
+    else if (this.greetEl) this.greetEl.remove();
+    else if (next) this.list.prepend(next);
+    this.greetEl = next;
+  }
+
   open(): void {
     if (this.isOpen) return;
     this.isOpen = true;
@@ -556,6 +567,7 @@ export class Widget {
     if (this.needEmail() && this.fields.hidden) this.showForm(true, this.t.emailFirst);
     this.markRead();
     this.syncHelp();
+    this.syncGreeting();
     this.list.scrollTop = this.list.scrollHeight;
     setTimeout(() => this.input.focus(), 0);
     this.session().then(

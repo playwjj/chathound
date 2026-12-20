@@ -24,7 +24,10 @@ export class ParticipantsService implements OnModuleInit {
       if (e.type !== 'note.mentioned') return;
       const mentions = ((e.data ?? {}) as { mentions?: string[] }).mentions ?? [];
       void (async () => {
-        for (const u of mentions) if (await this.access.userCanAccess(u, e.storeId)) await this.insert(e.conversationId, u, null);
+        for (const u of mentions) {
+          const user = await this.db.selectFrom('users').select('is_active').where('id', '=', u).executeTakeFirst();
+          if (user?.is_active === 1 && (await this.access.userCanAccess(u, e.storeId))) await this.insert(e.conversationId, u, null);
+        }
       })().catch((err) => this.logger.warn(`Adding mentioned participants failed: ${err}`));
     });
   }

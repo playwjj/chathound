@@ -10,7 +10,8 @@ import { DATABASE, type Database } from '../db/database.js';
 
 const VAPID_SETTING = 'vapid_keys';
 /** Browser push services; a subscription may only point at one of these. */
-const PUSH_HOSTS = [/\.googleapis\.com$/, /\.mozilla\.com$/, /\.mozaws\.net$/, /(^|\.)push\.apple\.com$/, /\.notify\.windows\.com$/];
+// The push services' own hosts (Chrome/Edge via FCM, Firefox autopush, Safari, Windows WNS), not whole provider domains.
+const PUSH_HOSTS = [/^(fcm|android)\.googleapis\.com$/, /^updates\.push\.services\.mozilla\.com$/, /^(web\.)?push\.apple\.com$/, /^[a-z0-9-]+\.notify\.windows\.com$/];
 
 export function isPushEndpoint(endpoint: string): boolean {
   try {

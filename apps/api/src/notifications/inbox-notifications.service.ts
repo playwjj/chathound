@@ -9,6 +9,9 @@ import { EventBus, type HelpdeskEvent } from '../events/event-bus.js';
 
 export type NotificationKind = 'mention' | 'assign' | 'reply' | 'sla';
 
+/** A folded "new message" is pushed again once the previous one is at least this old. */
+const REPUSH_AFTER_MS = 60_000;
+
 /**
  * The bell: in-app notifications per agent. Mentions, assignments by someone
  * else, a customer writing in a conversation assigned to you, and an SLA
@@ -75,6 +78,14 @@ export class InboxNotificationsService implements OnModuleInit {
     const now = new Date();
     if (kind === 'reply') {
       // One unread "new reply" per conversation: refresh it instead of piling up.
+      const prev = await this.db
+        .selectFrom('notifications')
+        .select('created_at')
+        .where('user_id', '=', userId)
+        .where('conversation_id', '=', e.conversationId)
+        .where('kind', '=', 'reply')
+        .where('read_at', 'is', null)
+        .executeTakeFirst();
       const r = await this.db
         .updateTable('notifications')
         .set({ text, message_id: e.messageId ?? null, created_at: now })
@@ -83,18 +94,26 @@ export class InboxNotificationsService implements OnModuleInit {
         .where('kind', '=', 'reply')
         .where('read_at', 'is', null)
         .executeTakeFirst();
-      if (Number(r.numUpdatedRows) > 0) return this.ping(userId, e);
+      if (Number(r.numUpdatedRows) > 0) {
+        this.ping(userId, e);
+        // Folded into the unread one, but the device still hears about it, unless the customer
+        // is writing in a burst (last message under a minute ago). Same tag: it replaces, never piles up.
+        if (prev && now.getTime() - new Date(prev.created_at).getTime() >= REPUSH_AFTER_MS) this.sendPush(userId, kind, conv.number, e.conversationId);
+        return;
+      }
     }
     await this.db
       .insertInto('notifications')
       .values({ id: newId(), user_id: userId, kind, conversation_id: e.conversationId, message_id: e.messageId ?? null, actor_name: actorName.slice(0, 120), text, read_at: null, created_at: now })
       .execute();
     this.ping(userId, e);
-    // Push carries no message text or customer details: only what happened and where.
+    this.sendPush(userId, kind, conv.number, e.conversationId);
+  }
+
+  /** Push carries no message text, customer details or colleague names: only what happened and where. */
+  private sendPush(userId: string, kind: NotificationKind, number: number, conversationId: string) {
     const title = { mention: 'You were mentioned', assign: 'Assigned to you', reply: 'New message', sla: 'SLA breached' }[kind];
-    void this.push
-      .send(userId, { title, body: `#${conv.number}${actorName && kind !== 'reply' ? ` · ${actorName.slice(0, 60)}` : ''}`, url: `${this.config.publicUrl}/inbox/${e.conversationId}`, tag: `c${conv.number}` })
-      .catch(() => undefined);
+    void this.push.send(userId, { title, body: `#${number}`, url: `${this.config.publicUrl}/inbox/${conversationId}`, tag: `c${number}` }).catch(() => undefined);
   }
 
   /** Tells that agent's open consoles to refresh the bell. */

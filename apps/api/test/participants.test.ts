@@ -80,4 +80,16 @@ describe('conversation participants', () => {
     assert.equal((await ana.c.post(`/v1/conversations/${conv}/participants`, { userId: outsider.id })).status, 422);
     assert.equal((await outsider.c.post(`/v1/conversations/${conv}/participants`, { userId: 'me' })).status, 404);
   });
+
+  it('a deactivated agent does not join by mention; Watching counts what its folder lists', async () => {
+    const dee = await agent('dee');
+    assert.equal((await c.patch(`/v1/users/${dee.id}`, { isActive: false })).status, 200);
+    await c.post(`/v1/conversations/${conv}/notes`, { text: '@dee fyi', mentions: [dee.id] });
+    await drain(app);
+    await new Promise((r) => setTimeout(r, 200));
+    assert.ok(!(await c.get(`/v1/conversations/${conv}/participants`)).body.some((p: any) => p.id === dee.id));
+    await ana.c.post(`/v1/conversations/${conv}/participants`, { userId: 'me' });
+    await c.patch(`/v1/conversations/${conv}`, { status: 'pending' });
+    assert.equal((await ana.c.get(`/v1/conversations/counts?storeId=${storeId}`)).body.watching, 0, 'pending is not in the open Watching folder');
+  });
 });

@@ -55,6 +55,7 @@ const en: Record<string, string> = {
   'copilot.not_shipped': "Order {order} was placed {days} days ago and has not shipped.",
   'copilot.order_cancelled': "Order {order} is cancelled.",
   'copilot.order_refunded': "Order {order} has been refunded.",
+  'copilot.order_partially_refunded': "Order {order} has been partly refunded.",
   'copilot.repeat_contact': "This customer has written {count} times in the last 7 days.",
   'copilot.low_csat': "Their last rating was {rating}/5.",
   'copilot.sla_due': "First response due in {minutes} min.",

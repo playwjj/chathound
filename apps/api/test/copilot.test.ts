@@ -4,7 +4,7 @@ import type { INestApplication } from '@nestjs/common';
 import { macroScore, terms } from '../src/copilot/copilot.service.js';
 import { DATABASE } from '../src/db/database.js';
 import { Client, drain, rawEmail, resetDatabase, startApp, testEnv } from './helpers.js';
-import { fakeShop, fakeTracking, installFakes, shopifyOrder } from './fakes.js';
+import { fakeModel, fakeShop, fakeTracking, installFakes, shopifyOrder } from './fakes.js';
 
 testEnv();
 
@@ -104,6 +104,24 @@ describe('copilot panel', () => {
     assert.ok(by('repeat_contact').data.count >= 3);
     assert.equal(by('low_csat').data.rating, 1);
     assert.ok(by('sla_due').data.minutes <= 10);
+    // Overdue but not stamped yet: breached. Breached earlier and answered since: nothing.
+    await db.updateTable('conversations').set({ sla_due_at: new Date(Date.now() - 60_000), sla_breached_at: null }).where('id', '=', id).execute();
+    const r2 = (await c.get(`/v1/conversations/${id}/copilot`)).body;
+    assert.ok(r2.alerts.some((a: any) => a.kind === 'sla_breached'));
+    await db.updateTable('conversations').set({ sla_due_at: null, sla_breached_at: new Date() }).where('id', '=', id).execute();
+    const r3 = (await c.get(`/v1/conversations/${id}/copilot`)).body;
+    assert.ok(!r3.alerts.some((a: any) => a.kind === 'sla_breached' || a.kind === 'sla_due'));
+  });
+
+  it('never calls the embedding model, even when the store has one', async () => {
+    await c.patch(`/v1/stores/${storeId}/ai-settings`, { enabled: true, main: { baseUrl: 'https://llm.test/v1', apiKey: 'k', model: 'main-model' }, embedding: { baseUrl: 'https://llm.test/v1', apiKey: 'k', model: 'embed-model' } });
+    await drain(app);
+    const id = await mail('Parcel', 'My parcel says delivered but it never arrived');
+    await drain(app);
+    fakeModel.requests.length = 0;
+    const r = (await c.get(`/v1/conversations/${id}/copilot`)).body;
+    assert.equal(r.articles[0]?.title, 'Missing parcels');
+    assert.equal(fakeModel.requests.length, 0, JSON.stringify(fakeModel.requests.map((x) => x.path)));
   });
 
   it('agents without access to the store get 404', async () => {

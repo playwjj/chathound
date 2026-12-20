@@ -2,6 +2,10 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
+## 2.2.2 — 2026-12-20
+
+- The Mentions folder lists open conversations, like its count and the other folders; the status tabs above the list show pending, resolved or all of them.
+
 ## 2.2.1 — 2026-12-20
 
 Fixes from the 2.2.0 acceptance run.

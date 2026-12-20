@@ -124,7 +124,6 @@ async function load(reset = true) {
       assignee: filter.assignee === 'all' ? undefined : filter.assignee,
       needsHuman: filter.needsHuman || undefined,
       mentioned: filter.mentioned ? 'me' : undefined,
-      ...(filter.mentioned && { status: undefined }),
       participant: filter.watching ? 'me' : undefined,
       tag: filter.tag || undefined,
       teamId: filter.team || undefined,

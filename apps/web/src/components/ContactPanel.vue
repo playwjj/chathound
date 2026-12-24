@@ -20,7 +20,7 @@ const refreshing = ref(false);
 const csat = ref<Array<{ status: string; rating: number | null; comment: string | null }>>([]);
 const tagInput = ref('');
 const note = ref('');
-const open = ref(['conv', 'attrs', 'orders', 'contact']);
+const open = ref(['conv', 'attrs', 'quotations', 'orders', 'contact']);
 const defs = ref<Array<AttributeDef & { appliesTo: 'customer' | 'conversation' }>>([]);
 const convDefs = () => defs.value.filter((d) => d.appliesTo === 'conversation');
 const customerDefs = () => defs.value.filter((d) => d.appliesTo === 'customer');
@@ -139,9 +139,27 @@ async function load() {
   cost.value = await api.get(`/conversations/${props.conversation.id}/ai-cost`).catch(() => null);
   csat.value = await api.get(`/conversations/${props.conversation.id}/csat`).catch(() => []);
   void loadShipments();
+  void loadQuotations();
   void loadParticipants();
   if (!directory.value.length) directory.value = await api.get('/users/directory').catch(() => []);
 }
+/** Read live from QuoteHound; the section is there only when the store is connected to it. */
+interface Quotation { number: string; kind: string; status: string; currency: string | null; total: string | null; validUntil: string | null; createdAt: string | null; adminUrl: string | null }
+const quotes = ref<{ connected: boolean; quotations: Quotation[]; error: string | null } | null>(null);
+const loadingQuotes = ref(false);
+async function loadQuotations() {
+  const id = customer.value.id;
+  if (quotesOf !== id) quotes.value = null;
+  quotesOf = id;
+  loadingQuotes.value = true;
+  const r = await api.get(`/customers/${id}/quotations`).catch(() => null);
+  // Another conversation was opened meanwhile.
+  if (quotesOf !== id) return;
+  quotes.value = r;
+  loadingQuotes.value = false;
+}
+let quotesOf = '';
+const quoteTag = (status: string) => (status === 'pending' || status === 'production' ? 'warning' : status === 'quoted' || status === 'shipped' ? 'primary' : status === 'accepted' || status === 'completed' ? 'success' : 'info');
 /** Live parcel status per tracking number (when a tracking service is set up). */
 const shipments = ref<Record<string, any>>({});
 async function loadShipments() {
@@ -243,6 +261,26 @@ const fulfillmentType = (s: string | null) => (s === 'fulfilled' ? 'success' : s
           <AttributeList :defs="convDefs()" :values="conversation.customAttributes ?? {}" :editable="can('inbox.reply')" @save="(k, v) => saveAttribute('conversation', k, v)" />
           <div v-if="customerDefs().length" class="muted small sub">{{ t('Customer') }}</div>
           <AttributeList :defs="customerDefs()" :values="customer.customAttributes ?? {}" :editable="can('customers.write')" @save="(k, v) => saveAttribute('customer', k, v)" />
+        </el-collapse-item>
+
+        <el-collapse-item v-if="quotes?.connected" :title="t('Quotations')" name="quotations" class="quotations">
+          <div class="row" style="justify-content: flex-end; margin-bottom: 6px">
+            <el-button size="small" text :icon="Refresh" :loading="loadingQuotes" :disabled="!customer.email" @click="loadQuotations">{{ t('Refresh') }}</el-button>
+          </div>
+          <el-alert v-if="quotes.error" type="warning" :closable="false" :title="t('Quotations could not be loaded')" :description="quotes.error" style="margin-bottom: 8px" />
+          <div v-else-if="!quotes.quotations.length" class="muted small">{{ customer.email ? t('No quotations for this customer.') : t('Quotations are shown for customers with a verified email only.') }}</div>
+          <div v-for="q in quotes.quotations" :key="q.adminUrl ?? q.number" class="order">
+            <div class="row">
+              <b class="grow">{{ q.number }}</b>
+              <span v-if="q.total">{{ money(q.total, q.currency) }}</span>
+            </div>
+            <div class="row small" style="flex-wrap: wrap; margin: 4px 0">
+              <el-tag size="small" :type="quoteTag(q.status)">{{ t(`quotation.${q.status}`) }}</el-tag>
+              <el-tag v-if="q.kind === 'sample'" size="small" type="info">{{ t('Samples') }}</el-tag>
+            </div>
+            <div class="muted small">{{ dateTime(q.createdAt) }}<template v-if="q.status === 'quoted' && q.validUntil"> · {{ t('valid until {date}', { date: q.validUntil }) }}</template></div>
+            <a v-if="q.adminUrl" :href="q.adminUrl" target="_blank" rel="noopener noreferrer" class="small"><el-icon><Link /></el-icon> {{ t('Open in QuoteHound') }}</a>
+          </div>
         </el-collapse-item>
 
         <el-collapse-item name="orders">

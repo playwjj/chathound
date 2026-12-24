@@ -26,6 +26,7 @@ export async function purgeConversations(trx: Transaction<DB>, convIds: string[]
   await trx.deleteFrom('csat_surveys').where('conversation_id', 'in', convIds).execute();
   await trx.deleteFrom('notifications').where('conversation_id', 'in', convIds).execute();
   await trx.deleteFrom('external_mappings').where('entity_type', '=', 'import_conversation').where('local_id', 'in', convIds).execute();
+  await trx.deleteFrom('external_mappings').where('entity_type', '=', 'reported_conversation').where('external_id', 'in', convIds).execute();
   await trx.deleteFrom('conversations').where('id', 'in', convIds).execute();
   return { counts, files };
 }

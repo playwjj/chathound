@@ -12,7 +12,7 @@ import { parseJson } from '../common/json.js';
 import { maskSecret, SecretBox } from '../common/secrets.js';
 import { normaliseEmail } from '../customers/customers.service.js';
 import { JobsService, PermanentJobError } from '../jobs/jobs.js';
-import { CommerceError, makeConnector, type Connector, type NormalizedOrder, type NormalizedProduct, type StockLevel } from './connectors.js';
+import { CommerceError, makeConnector, PLATFORMS, type Connector, type NormalizedOrder, type NormalizedProduct, type StockLevel } from './connectors.js';
 import { orderView, type OrderView } from './order-view.js';
 
 /** Product sync hands products to the knowledge base (registered by KnowledgeService). */
@@ -88,10 +88,13 @@ export class CommerceService {
     } else if (platform === 'cataloghound') {
       if (!/^https?:\/\//.test(baseUrl)) throw invalid('CatalogHound URL starts with https://');
       if (!creds.apiToken?.startsWith('chk_')) throw invalid('CatalogHound needs an API token (chk_…) with catalog.read, inventory.read, orders.read, customers.read');
+    } else if (platform === 'quotehound') {
+      if (!/^https?:\/\//.test(baseUrl)) throw invalid('QuoteHound URL starts with https://');
+      if ((creds.apiToken ?? '').length < 32) throw invalid('QuoteHound needs the token set there as CHATHOUND_TOKEN (at least 32 characters)');
     } else if (platform === 'woocommerce') {
       if (!/^https?:\/\//.test(baseUrl)) throw invalid('WooCommerce site URL starts with https://');
       if (!creds.consumerKey || !creds.consumerSecret) throw invalid('WooCommerce needs consumerKey and consumerSecret (Read access)');
-    } else throw invalid('Platform is shopify or woocommerce');
+    } else throw invalid(`Platform is one of ${PLATFORMS.join(', ')}`);
   }
 
   /** Verifies the credentials against the store, then saves (encrypted) and starts the first sync. */

@@ -7,15 +7,16 @@ import { Public, RequirePermissions } from '../auth/decorators.js';
 import { ApiError } from '../common/errors.js';
 import { PLATFORMS } from './connectors.js';
 import { CommerceService } from './commerce.service.js';
+import { QuotationsService } from './quotations.service.js';
 import { AccessService } from '../auth/access.service.js';
 
 class ConnectionDto {
   @ApiProperty({ enum: PLATFORMS }) @IsIn(PLATFORMS) platform: string;
   @ApiPropertyOptional() @IsOptional() @IsString() @MaxLength(128) name?: string;
-  @ApiProperty({ description: 'Shopify: your-store.myshopify.com; WooCommerce: https://shop.example.com' }) @IsString() @MaxLength(500) baseUrl: string;
+  @ApiProperty({ description: 'Shopify: your-store.myshopify.com; others: https://shop.example.com' }) @IsString() @MaxLength(500) baseUrl: string;
   @ApiProperty({
     description:
-      'Shopify: accessToken + webhookSecret (app API secret), or clientId + clientSecret (app client credentials; access tokens are fetched and renewed automatically) + webhookSecret. WooCommerce: consumerKey, consumerSecret',
+      'Shopify: accessToken + webhookSecret (app API secret), or clientId + clientSecret (app client credentials; access tokens are fetched and renewed automatically) + webhookSecret. WooCommerce: consumerKey, consumerSecret. CatalogHound, QuoteHound: apiToken',
   })
   @IsObject()
   credentials: Record<string, string>;
@@ -37,6 +38,7 @@ class SyncQuery {
 export class CommerceController {
   constructor(
     private readonly commerce: CommerceService,
+    private readonly quotations: QuotationsService,
     private readonly access: AccessService,
   ) {}
 
@@ -93,6 +95,14 @@ export class CommerceController {
     await this.access.customer(actor, id);
     await this.commerce.refreshCustomerOrders(id);
     return this.commerce.ordersForCustomer(id, 50);
+  }
+
+  /** The customer's latest quotations, read live from QuoteHound. Empty without a verified email. */
+  @Get('customers/:id/quotations')
+  @RequirePermissions('customers.read')
+  async customerQuotations(@CurrentActor() actor: Actor, @Param('id') id: string) {
+    await this.access.customer(actor, id);
+    return this.quotations.forCustomer(id);
   }
 
   /** Store webhooks (signed by the platform). */

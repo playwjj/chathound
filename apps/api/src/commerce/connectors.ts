@@ -479,14 +479,16 @@ export class WooConnector implements Connector {
   }
 }
 
-export const PLATFORMS = ['shopify', 'woocommerce', 'cataloghound'] as const;
+export const PLATFORMS = ['shopify', 'woocommerce', 'cataloghound', 'quotehound'] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export function makeConnector(platform: string, baseUrl: string, creds: Record<string, string>, fetchFn: Fetch): Connector {
   if (platform === 'shopify') return new ShopifyConnector(baseUrl, creds, fetchFn);
   if (platform === 'woocommerce') return new WooConnector(baseUrl, creds, fetchFn);
   if (platform === 'cataloghound') return new CatalogHoundConnector(baseUrl, creds, fetchFn);
+  if (platform === 'quotehound') return new QuoteHoundConnector(baseUrl, creds, fetchFn);
   throw new CommerceError(`Unsupported platform ${platform}`);
 }
 
 import { CatalogHoundConnector } from './cataloghound.js';
+import { QuoteHoundConnector } from './quotehound.js';

@@ -48,7 +48,7 @@ Every AI action is logged (context used, tools called, tokens, cost, outcome). T
 - **Unified inbox** — email (IMAP polling or inbound webhook) + website widget, assignment, teams, tags, internal notes with @mentions, canned responses, bulk actions, full-text search
 - **Agent console** — copilot panel (order and shipment alerts, repeat-contact / low-rating / SLA hints, suggested canned responses and articles), saved views, ⌘K command palette, notification center with push notifications, conversation participants and a Watching folder, keyboard shortcuts, getting-started checklist, presence and auto-assignment
 - **Customer sidebar** — profile, orders, tracking links (carrier recognised when the store gives only a number) and live shipment status (17TRACK / AfterShip, your own key), custom attributes, conversation history; widget order lookup, signed visitor identity and return/exchange requests
-- **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog
+- **Store connections** — Shopify / WooCommerce order sync (read-only snapshots), CatalogHound product catalog, QuoteHound quotations
 - **Knowledge base & help center** — policies, FAQ and product catalog with RAG retrieval (keyword fallback when embeddings are unavailable); publish articles to a public help center at `/help/<address>` and have the widget suggest them before a chat starts (per language), with views, votes, chats-avoided counts, searches with no results and AI-drafted articles for them
 - **AI** — intent classification, tiered replies and drafts, rewrite/translate/summarize, usage & cost dashboard with budgets
 - **Operations** — automation rules (including order-amount routing and custom-attribute conditions/actions), attribute filters in views, business hours, SLA targets with auto-escalation, CSAT surveys, live dashboard, team and AI reports
@@ -98,6 +98,7 @@ Settings → Store connections. All read-only; ChatHound never writes to your st
 - **WooCommerce** — consumer key/secret from the REST API settings.
 - **CatalogHound** — scoped API token; products flow into the knowledge base, and the AI checks **live stock / restock ETA** through CatalogHound when customers ask about availability (cited, never guessed; honest fallback when not connected).
 - **Shipment status** (optional) — your own 17TRACK or AfterShip API key. Only tracking numbers and carrier names are sent; answers are cached for an hour and used by the sidebar and the AI's order answers.
+- **QuoteHound** (1.1 or later) — the address and its `CHATHOUND_TOKEN`. Agents see the latest quotations of customers with a verified email (number, status, total, validity), read live and never stored. QuoteHound is told that a conversation took place — email, number, channel, start and a link, never the subject or text. The AI does not see quotations.
 
 ### Help center
 

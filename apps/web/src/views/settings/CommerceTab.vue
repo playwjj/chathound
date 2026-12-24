@@ -50,7 +50,7 @@ async function testShipping() {
 
 async function add() {
   busy.value = true;
-  const credentials = form.platform === 'cataloghound' ? { apiToken: form.apiToken } : form.platform === 'shopify' ? Object.fromEntries(Object.entries({ accessToken: form.accessToken, clientId: form.clientId, clientSecret: form.clientSecret, webhookSecret: form.webhookSecret }).filter(([, v]) => v)) : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
+  const credentials = form.platform === 'cataloghound' || form.platform === 'quotehound' ? { apiToken: form.apiToken } : form.platform === 'shopify' ? Object.fromEntries(Object.entries({ accessToken: form.accessToken, clientId: form.clientId, clientSecret: form.clientSecret, webhookSecret: form.webhookSecret }).filter(([, v]) => v)) : { consumerKey: form.consumerKey, consumerSecret: form.consumerSecret };
   try {
     await api.post(`/stores/${session.storeId}/commerce-connections`, { platform: form.platform, baseUrl: form.baseUrl, credentials });
     adding.value = false;
@@ -96,19 +96,19 @@ async function remove(c: any) {
       <div class="row">
         <b class="grow">{{ c.name }} <span class="pill">{{ c.platform }}</span> <el-tag v-if="c.status !== 'active'" size="small" type="info">{{ t('Paused') }}</el-tag></b>
         <el-button size="small" @click="sync(c)">{{ t('Sync now') }}</el-button>
-        <el-button size="small" @click="hooks(c)">{{ t('Register webhooks') }}</el-button>
+        <el-button v-if="c.platform !== 'quotehound'" size="small" @click="hooks(c)">{{ t('Register webhooks') }}</el-button>
         <el-button size="small" @click="togglePause(c)">{{ c.status === 'active' ? t('Pause') : t('Resume') }}</el-button>
         <el-button size="small" type="danger" text @click="remove(c)">{{ t('Remove') }}</el-button>
       </div>
       <div class="small muted" style="margin-top: 6px">{{ c.baseUrl }} · {{ t('Last sync') }}: {{ c.lastSyncAt ? dateTime(c.lastSyncAt) : '—' }}</div>
-      <div class="small muted">Webhook: <code>{{ c.webhookUrl }}</code></div>
+      <div v-if="c.platform !== 'quotehound'" class="small muted">Webhook: <code>{{ c.webhookUrl }}</code></div>
       <el-alert v-if="c.lastError" :title="c.lastError.replace(/^Warning: /, '')" :type="c.lastError.startsWith('Warning: ') ? 'warning' : 'error'" :closable="false" style="margin-top: 8px" />
     </div>
     <el-empty v-if="!conns.length" :description="t('No store connected yet.')" />
     <el-dialog v-model="adding" :title="t('Connect a store')" width="560px">
       <el-form label-position="top">
         <el-form-item :label="t('Platform')">
-          <el-radio-group v-model="form.platform"><el-radio-button value="shopify">Shopify</el-radio-button><el-radio-button value="woocommerce">WooCommerce</el-radio-button><el-radio-button value="cataloghound">CatalogHound</el-radio-button></el-radio-group>
+          <el-radio-group v-model="form.platform"><el-radio-button value="shopify">Shopify</el-radio-button><el-radio-button value="woocommerce">WooCommerce</el-radio-button><el-radio-button value="cataloghound">CatalogHound</el-radio-button><el-radio-button value="quotehound">QuoteHound</el-radio-button></el-radio-group>
         </el-form-item>
         <template v-if="form.platform === 'shopify'">
           <el-form-item :label="t('Store address')"><el-input v-model="form.baseUrl" placeholder="your-store.myshopify.com" /></el-form-item>
@@ -125,6 +125,11 @@ async function remove(c: any) {
           <el-form-item :label="t('CatalogHound URL')"><el-input v-model="form.baseUrl" placeholder="https://pim.yourcompany.com" /></el-form-item>
           <el-form-item :label="t('API token')"><el-input v-model="form.apiToken" type="password" show-password placeholder="chk_…" /></el-form-item>
           <p class="muted small">{{ t('Create a token in CatalogHound (Settings → API tokens) with catalog.read, inventory.read, orders.read and customers.read; add webhooks.manage to let ChatHound register its webhook. Published products with prices and stock go to the knowledge base; orders from every channel CatalogHound syncs show up for customers.') }}</p>
+        </template>
+        <template v-else-if="form.platform === 'quotehound'">
+          <el-form-item :label="t('QuoteHound URL')"><el-input v-model="form.baseUrl" placeholder="https://www.yourcompany.com" /></el-form-item>
+          <el-form-item :label="t('API token')"><el-input v-model="form.apiToken" type="password" show-password /></el-form-item>
+          <p class="muted small">{{ t('Set CHATHOUND_TOKEN on the QuoteHound server to a random text of at least 32 characters and enter the same here. Agents then see the latest quotations of customers with a verified email. QuoteHound is told the email, number, channel and start of their conversations with a link, never the subject or text.') }}</p>
         </template>
         <template v-else>
           <el-form-item :label="t('Site URL')"><el-input v-model="form.baseUrl" placeholder="https://yourstore.com" /></el-form-item>

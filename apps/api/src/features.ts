@@ -33,6 +33,7 @@ import { HelpCenterController } from './help/help.controller.js';
 import { HelpCenterService } from './help/help.service.js';
 import { AttributesController, AttributeValuesController } from './attributes/attributes.controller.js';
 import { AttributesService } from './attributes/attributes.service.js';
+import { QuotationsService } from './commerce/quotations.service.js';
 import { ShipmentsController } from './commerce/shipments.controller.js';
 import { ShipmentService } from './commerce/shipments.js';
 import { CopilotController } from './copilot/copilot.controller.js';
@@ -44,6 +45,7 @@ export const FEATURE_CONTROLLERS: any[] = [EmailController, CommerceController, 
 export const FEATURE_PROVIDERS: any[] = [
   EmailService,
   CommerceService,
+  QuotationsService,
   ShipmentService,
   CopilotService,
   LiveReportService,

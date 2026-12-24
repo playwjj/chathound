@@ -2,7 +2,7 @@
 
 All notable changes to ChatHound, in plain language. [简体中文](CHANGELOG.zh-CN.md)
 
-## Unreleased
+## 2.3.0 — 2026-12-24
 
 - **QuoteHound connection**: wholesale stores can connect QuoteHound under Settings → Store connections. The conversation sidebar then shows the customer's latest quotations — number, status, total, validity — with a link to open them. Read-only, read live, and only for customers with a verified email; the AI does not see them. In return the customer's history in QuoteHound lists their conversations with a link; the subject and text stay in ChatHound.
 
